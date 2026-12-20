@@ -7,11 +7,10 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type {} from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 
-export const inject = ['connection', 'sessions', 'fs']
+export const inject = ['connection', 'sessions']
 
 interface OptionalWorkingDirectoryService {
   get(session: Session): string | undefined
@@ -26,34 +25,31 @@ export function normalizeConfig(raw: unknown): IcebergHostConfig {
   return { enabled }
 }
 
+function resolveSessionCwd(ctx: Context, session: Session): string | undefined {
+  const wd = ctx.get('workingDirectory') as OptionalWorkingDirectoryService | undefined
+  const cwd = wd?.get(session) ?? session.header?.cwd
+  return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
+}
+
 export function apply(ctx: Context, config?: unknown): void {
   if (!normalizeConfig(config).enabled) return
 
-  const lifetime = new AbortController()
   const service = createIcebergService({
     sessions: {
       getCwd(sessionId) {
         const session = ctx.sessions.get(sessionId as SessionId)
         if (session === undefined) return { found: false }
-        const wd = ctx.get('workingDirectory') as OptionalWorkingDirectoryService | undefined
-        const cwd = wd?.get(session) ?? session.header?.cwd
-        return { found: true, cwd: typeof cwd === 'string' && cwd !== '' ? cwd : undefined }
+        return { found: true, cwd: resolveSessionCwd(ctx, session) }
       },
     },
-    signal: lifetime.signal,
     warn: message => ctx.logger?.warn?.(`dsh-iceberg: ${message}`),
   })
 
-  ctx.effect(() => () => {
-    lifetime.abort()
-    service.dispose()
-  }, 'dsh-iceberg: scan cache lifetime')
+  ctx.effect(() => () => { service.dispose() }, 'dsh-iceberg: scan cache lifetime')
 
   ctx.effect(() => ctx.on('session/event', (session: Session, event: SessionEvent) => {
-    const wd = ctx.get('workingDirectory') as OptionalWorkingDirectoryService | undefined
-    const cwd = wd?.get(session) ?? session.header?.cwd
     service.observeEvent(
-      typeof cwd === 'string' && cwd !== '' ? cwd : undefined,
+      resolveSessionCwd(ctx, session),
       event as unknown as { readonly type?: string; readonly data?: Record<string, unknown> },
     )
   }), 'dsh-iceberg: incremental mutation tracking')

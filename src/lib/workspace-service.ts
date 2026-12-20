@@ -4,6 +4,7 @@
  */
 import { createRequire } from 'node:module'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import type { ParsedFileBatch, WorkspaceScanResult } from '@miorin/tokei-napi'
 import type { FileCodeStat, IcebergApiResponse } from './types.js'
 import { REFRESH_ROUTE, SNAPSHOT_ROUTE } from './types.js'
 
@@ -13,26 +14,13 @@ const DEFAULT_EXCLUDE = ['node_modules', '.git', '.hg', '.svn', '.pnpm-store', '
 const MAX_DIRTY_PATHS_BEFORE_RESCAN = 64
 const MUTATION_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
 
-export interface NativeScanResult {
-  readonly root: string
-  readonly files: readonly FileCodeStat[]
-  readonly durationMs: number
-  readonly truncated: boolean
-  readonly skippedUnrecognized: number
-}
-
-export interface NativeParseBatch {
-  readonly files: readonly FileCodeStat[]
-  readonly removed: readonly string[]
-}
-
 export interface IcebergScanner {
   isAvailable(): boolean
   scanDirectory(root: string, options: {
     readonly exclude?: readonly string[]
     readonly signal?: AbortSignal
-  }): Promise<NativeScanResult>
-  parseFiles(root: string, relativePaths: readonly string[]): Promise<NativeParseBatch>
+  }): Promise<WorkspaceScanResult>
+  parseFiles(root: string, relativePaths: readonly string[]): Promise<ParsedFileBatch>
 }
 
 interface WorkspaceCacheEntry {
@@ -53,7 +41,6 @@ export interface SessionResolver {
 export interface IcebergServiceOptions {
   readonly scanner?: IcebergScanner
   readonly sessions: SessionResolver
-  readonly signal: AbortSignal
   readonly warn?: (message: string) => void
 }
 
@@ -155,12 +142,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
   const cache = new Map<string, WorkspaceCacheEntry>()
   const inFlight = new Map<string, { readonly controller: AbortController; readonly promise: Promise<WorkspaceCacheEntry> }>()
   const pendingCallPaths = new Map<string, { readonly cwd: string; readonly relPath: string }>()
-
-  const onLifetimeAbort = () => {
-    for (const active of inFlight.values()) active.controller.abort()
-    inFlight.clear()
-  }
-  options.signal.addEventListener('abort', onLifetimeAbort, { once: true })
+  let disposed = false
 
   async function runFullScan(root: string): Promise<WorkspaceCacheEntry> {
     const existing = inFlight.get(root)
@@ -234,7 +216,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
       if (!resolved.cwd) {
         return { status: 200, body: { ok: true, status: 'no-workspace' } }
       }
-      if (reqSignal?.aborted || options.signal.aborted) {
+      if (reqSignal?.aborted || disposed) {
         return { status: 499, body: { ok: false, error: 'aborted' } }
       }
       if (!scanner.isAvailable()) {
@@ -306,8 +288,9 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
     },
 
     dispose() {
-      options.signal.removeEventListener('abort', onLifetimeAbort)
-      onLifetimeAbort()
+      disposed = true
+      for (const active of inFlight.values()) active.controller.abort()
+      inFlight.clear()
       cache.clear()
       pendingCallPaths.clear()
     },
@@ -329,32 +312,30 @@ function readSessionId(request: Request): string | null {
   }
 }
 
+function makeRoute(
+  service: IcebergService,
+  path: string,
+  method: 'GET' | 'POST',
+  forceRefresh: boolean,
+): RouteRegistration {
+  return {
+    path,
+    methods: [method],
+    requestBody: 'buffered',
+    async fetch(request) {
+      const res = await service.snapshot(readSessionId(request), forceRefresh, request.signal)
+      return Response.json(res.body, {
+        status: res.status,
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    },
+  }
+}
+
 /** Build the authenticated HTTP routes registered on `ctx.connection.fetch`. */
 export function createIcebergRoutes(service: IcebergService): readonly RouteRegistration[] {
   return [
-    {
-      path: SNAPSHOT_ROUTE,
-      methods: ['GET'],
-      requestBody: 'buffered',
-      async fetch(request) {
-        const res = await service.snapshot(readSessionId(request), false, request.signal)
-        return Response.json(res.body, {
-          status: res.status,
-          headers: { 'Cache-Control': 'no-store' },
-        })
-      },
-    },
-    {
-      path: REFRESH_ROUTE,
-      methods: ['POST'],
-      requestBody: 'buffered',
-      async fetch(request) {
-        const res = await service.snapshot(readSessionId(request), true, request.signal)
-        return Response.json(res.body, {
-          status: res.status,
-          headers: { 'Cache-Control': 'no-store' },
-        })
-      },
-    },
+    makeRoute(service, SNAPSHOT_ROUTE, 'GET', false),
+    makeRoute(service, REFRESH_ROUTE, 'POST', true),
   ]
 }

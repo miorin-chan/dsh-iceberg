@@ -468,43 +468,6 @@ export const icebergCss = `
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-iceberg-sort-fallback {
-  position: absolute;
-  top: 32px;
-  right: 0;
-  z-index: 40;
-  min-width: 196px;
-  padding: 4px;
-  background: var(--dsw-alias-bg-base);
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md, 10px);
-  box-shadow: var(--dsw-elevation-prominent, 0 8px 24px rgba(0, 0, 0, 0.16));
-}
-.dsh-iceberg-sort-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--dsw-alias-label-primary);
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  cursor: pointer;
-  text-align: left;
-}
-@media (hover: hover) {
-  .dsh-iceberg-sort-item:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-.dsh-iceberg-sort-item[aria-checked='true'] {
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 500;
-}
-
 @container (max-width: 300px) {
   .dsh-iceberg-lang-hint {
     display: none;

@@ -15,8 +15,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { activeFacetsFromPreferences } from '../lib/facets.js'
-import { buildIcebergView, formatCompactCount } from '../lib/tree.js'
+import { sumActiveCode } from '../lib/facets.js'
+import { formatCompactCount } from '../lib/tree.js'
 import { createSnapshotClientStore } from './client-store.js'
 import { IcebergIcon } from './icons.js'
 import { IcebergPanel, type ContextMenuTriggerLike } from './IcebergPanel.js'
@@ -68,9 +68,29 @@ export function apply(ctx: Context): void {
   ctx.effect(() => locale.register(NS, ICEBERG_DICTIONARIES), 'dsh-iceberg: dictionaries')
   const t = locale.bind(NS)
 
+  ctx.effect(() => {
+    const doc = globalThis.document
+    if (!doc?.head) return () => {}
+    const el = doc.createElement('style')
+    el.dataset.dshIcebergStyles = ''
+    el.textContent = icebergCss
+    doc.head.append(el)
+    return () => { el.remove() }
+  }, 'dsh-iceberg: styles')
+
   const preferences = createPreferencesStore()
   const snapshots = createSnapshotClientStore()
   ctx.effect(() => () => { snapshots.dispose() }, 'dsh-iceberg: snapshot store')
+
+  function useActiveCodeTotal(sessionId: string) {
+    const state = useSyncExternalStore(
+      listener => (sessionId ? snapshots.subscribe(sessionId, listener) : () => {}),
+      () => (sessionId ? snapshots.get(sessionId) : { phase: 'idle' as const }),
+    )
+    const prefs = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
+    const codeTotal = state.phase === 'ready' ? sumActiveCode(state.data.files, prefs) : undefined
+    return { prefs, codeTotal }
+  }
 
   function IcebergTabBody(props: TabBodyProps) {
     const info = props.useTabInfo()
@@ -95,24 +115,10 @@ export function apply(ctx: Context): void {
   }
 
   function IcebergTabTitle(props?: TabTitleProps) {
-    const sessionId = props?.sessionId ?? ''
-    const state = useSyncExternalStore(
-      listener => (sessionId ? snapshots.subscribe(sessionId, listener) : () => {}),
-      () => (sessionId ? snapshots.get(sessionId) : { phase: 'idle' as const }),
-    )
-    const prefs = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
-    const ready = state.phase === 'ready' ? state.data : undefined
-    const compact = ready !== undefined
-      ? formatCompactCount(
-        buildIcebergView(ready.files, {
-          facets: activeFacetsFromPreferences(prefs),
-          sortMode: prefs.defaultSort,
-        }).rootTotals.code,
-      )
-      : undefined
+    const { codeTotal } = useActiveCodeTotal(props?.sessionId ?? '')
+    const compact = codeTotal !== undefined ? formatCompactCount(codeTotal) : undefined
     return (
       <span className="dsh-iceberg-tab-title" data-has-count={compact !== undefined || undefined}>
-        <style>{icebergCss}</style>
         <span className="dsh-iceberg-tab-icon"><IcebergIcon size={16} /></span>
         <span className="dsh-iceberg-tab-label">{t('tab.title')}</span>
         {compact !== undefined && <span className="dsh-iceberg-tab-count">{compact}</span>}
@@ -121,44 +127,29 @@ export function apply(ctx: Context): void {
   }
 
   function FilesHeaderAction(props: FilesActionProps) {
-    const prefs = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
-    const sessionId = props.sessionId ?? ''
-    const state = useSyncExternalStore(
-      listener => (sessionId ? snapshots.subscribe(sessionId, listener) : () => {}),
-      () => (sessionId ? snapshots.get(sessionId) : { phase: 'idle' as const }),
-    )
+    const { prefs, codeTotal } = useActiveCodeTotal(props.sessionId ?? '')
 
     if (!prefs.showFilesHeaderAction) return null
-    const ready = state.phase === 'ready' ? state.data : undefined
-    const count = ready !== undefined
-      ? buildIcebergView(ready.files, {
-        facets: activeFacetsFromPreferences(prefs),
-        sortMode: prefs.defaultSort,
-      }).rootTotals.code
-      : undefined
-    const tooltip = count !== undefined
-      ? t('filesAction.withCount', { count: count.toLocaleString() })
+    const tooltip = codeTotal !== undefined
+      ? t('filesAction.withCount', { count: codeTotal.toLocaleString() })
       : t('filesAction.label')
 
     return (
-      <>
-        <style>{icebergCss}</style>
-        <Tooltip label={tooltip} side="bottom" delayMs={400}>
-          <button
-            type="button"
-            className="dsh-iceberg-files-btn"
-            aria-label={tooltip}
-            data-iceberg-files-action
-            onClick={() => {
-              sidebarRight.openTab(TAB_KIND, {
-                params: { path: props.absolutePath },
-              })
-            }}
-          >
-            <IcebergIcon size={15} />
-          </button>
-        </Tooltip>
-      </>
+      <Tooltip label={tooltip} side="bottom" delayMs={400}>
+        <button
+          type="button"
+          className="dsh-iceberg-files-btn"
+          aria-label={tooltip}
+          data-iceberg-files-action
+          onClick={() => {
+            sidebarRight.openTab(TAB_KIND, {
+              params: { path: props.absolutePath },
+            })
+          }}
+        >
+          <IcebergIcon size={15} />
+        </button>
+      </Tooltip>
     )
   }
 

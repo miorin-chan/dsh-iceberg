@@ -188,6 +188,7 @@ test('client bundle registers tab, files header action, settings, and disposes c
 
   try {
     mod.apply(ctx)
+    assert.ok(dom.window.document.head.querySelector('style[data-dsh-iceberg-styles]'))
     assert.equal(tabDef?.kind, 'iceberg')
     assert.ok(registeredSlots.has('sidebar.right.pane.tab:dsh-iceberg'))
     assert.ok(registeredSlots.has('sidebar.right.pane.tab.title:dsh-iceberg'))
@@ -282,8 +283,9 @@ test('client bundle registers tab, files header action, settings, and disposes c
 
     await React.act(async () => { rootRender.unmount() })
 
-    // Verify full teardown removes all registrations.
+    // Verify full teardown removes all registrations and injected stylesheet.
     while (cleanups.length > 0) cleanups.pop()!()
+    assert.equal(dom.window.document.head.querySelector('style[data-dsh-iceberg-styles]'), null)
     assert.equal(tabDef, undefined)
     assert.equal(registeredSlots.size, 0)
   } finally {

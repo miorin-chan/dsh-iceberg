@@ -1,5 +1,5 @@
 /** Semantic facet classifier separating source, tests, config, documentation, and lockfiles. */
-import type { FacetId, IcebergPreferences } from './types.js'
+import type { FacetId, FileCodeStat, IcebergPreferences } from './types.js'
 
 const LOCK_FILENAMES = new Set([
   'pnpm-lock.yaml',
@@ -92,4 +92,17 @@ export function activeFacetsFromPreferences(prefs: Pick<IcebergPreferences, 'inc
   if (prefs.includeDocs) set.add('doc')
   if (prefs.includeLocks) set.add('lock')
   return set
+}
+
+/** Sum `file.code` across files matching active facets without building a directory trie. */
+export function sumActiveCode(
+  files: readonly FileCodeStat[],
+  prefs: Pick<IcebergPreferences, 'includeTests' | 'includeDocs' | 'includeLocks'>,
+): number {
+  const facets = activeFacetsFromPreferences(prefs)
+  let total = 0
+  for (const file of files) {
+    if (facets.has(classifyFacet(file.path, file.language))) total += file.code
+  }
+  return total
 }

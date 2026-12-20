@@ -15,7 +15,7 @@ function tempDir(t: TestContext): string {
 }
 
 test('host exports inject and skips registration when enabled is false', () => {
-  assert.deepEqual([...inject], ['connection', 'sessions', 'fs'])
+  assert.deepEqual([...inject], ['connection', 'sessions'])
   assert.equal(normalizeConfig({ enabled: false }).enabled, false)
   assert.equal(normalizeConfig({}).enabled, true)
 
@@ -36,9 +36,6 @@ test('service scans real workspace via @miorin/tokei-napi and applies incrementa
   mkdirSync(join(root, 'src'), { recursive: true })
   writeFileSync(join(root, 'src', 'main.ts'), 'export const a = 1\nexport const b = 2\n')
 
-  const lifetime = new AbortController()
-  t.after(() => lifetime.abort())
-
   const service = createIcebergService({
     sessions: {
       getCwd(sessionId) {
@@ -47,7 +44,6 @@ test('service scans real workspace via @miorin/tokei-napi and applies incrementa
         return { found: false }
       },
     },
-    signal: lifetime.signal,
   })
   t.after(() => service.dispose())
 
@@ -91,9 +87,7 @@ test('service scans real workspace via @miorin/tokei-napi and applies incrementa
   assert.equal(incBody.files[0].code, 3)
 })
 
-test('service returns 503 native-unavailable when native scanner reports unavailable', async (t) => {
-  const lifetime = new AbortController()
-  t.after(() => lifetime.abort())
+test('service returns 503 native-unavailable when native scanner reports unavailable', async () => {
   const service = createIcebergService({
     scanner: {
       isAvailable: () => false,
@@ -101,7 +95,6 @@ test('service returns 503 native-unavailable when native scanner reports unavail
       parseFiles: async () => { throw new Error('should not run') },
     },
     sessions: { getCwd: () => ({ found: true, cwd: '/tmp' }) },
-    signal: lifetime.signal,
   })
   const res = await service.snapshot('s1', false)
   assert.equal(res.status, 503)

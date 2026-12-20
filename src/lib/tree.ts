@@ -28,7 +28,6 @@ export interface TreeNode {
   readonly name: string
   readonly kind: 'directory' | 'file'
   readonly language?: string
-  readonly facet?: FacetId
   readonly blobsCount?: number
   readonly blobsCode?: number
   readonly totals: LineTotals
@@ -60,9 +59,7 @@ export interface IcebergView {
   readonly languages: readonly LanguageBreakdown[]
   readonly rootChildren: readonly TreeNode[]
   readonly matchedFiles: number
-  readonly matchedDirs: ReadonlySet<string>
   readonly isFiltering: boolean
-  readonly facetTotals: Readonly<Record<FacetId, LineTotals>>
 }
 
 interface MutableTotals {
@@ -77,7 +74,6 @@ interface MutableNode {
   readonly name: string
   readonly kind: 'directory' | 'file'
   language?: string
-  facet?: FacetId
   blobsCount?: number
   blobsCode?: number
   readonly totals: MutableTotals
@@ -135,7 +131,6 @@ function finalizeNode(node: MutableNode, parentCode: number, siblingMaxCode: num
     name: node.name,
     kind: node.kind,
     ...(node.language !== undefined ? { language: node.language } : {}),
-    ...(node.facet !== undefined ? { facet: node.facet } : {}),
     ...(node.blobsCount !== undefined ? { blobsCount: node.blobsCount } : {}),
     ...(node.blobsCode !== undefined ? { blobsCode: node.blobsCode } : {}),
     totals: {
@@ -162,14 +157,6 @@ export function buildIcebergView(files: readonly FileCodeStat[], options: BuildV
   const languageFilter = options.languageFilter ?? null
   const isFiltering = normalizedQuery !== '' || (languageFilter !== null && languageFilter !== '')
 
-  const facetTotals: Record<FacetId, MutableTotals> = {
-    source: emptyTotals(),
-    test: emptyTotals(),
-    config: emptyTotals(),
-    doc: emptyTotals(),
-    lock: emptyTotals(),
-  }
-
   const languageBuckets = new Map<string, MutableTotals>()
   const root: MutableNode = {
     path: '',
@@ -178,13 +165,10 @@ export function buildIcebergView(files: readonly FileCodeStat[], options: BuildV
     totals: emptyTotals(),
     childMap: new Map(),
   }
-  const matchedDirs = new Set<string>()
   let totalForLangBar = 0
 
   for (const file of files) {
     const facet = classifyFacet(file.path, file.language)
-    addTotals(facetTotals[facet], file)
-
     if (!options.facets.has(facet)) continue
     if (!fileMatchesQuery(file.path, normalizedQuery)) continue
 
@@ -221,11 +205,8 @@ export function buildIcebergView(files: readonly FileCodeStat[], options: BuildV
         current.childMap.set(seg, next)
       }
       addTotals(next.totals, file)
-      if (!isLast) {
-        matchedDirs.add(path)
-      } else {
+      if (isLast) {
         next.language = file.language
-        next.facet = facet
         if (file.blobs.length > 0) {
           next.blobsCount = file.blobs.length
           next.blobsCode = file.blobs.reduce((sum, b) => sum + b.code, 0)
@@ -253,9 +234,7 @@ export function buildIcebergView(files: readonly FileCodeStat[], options: BuildV
     languages,
     rootChildren: rootFinal.children,
     matchedFiles: rootFinal.totals.fileCount,
-    matchedDirs,
     isFiltering,
-    facetTotals,
   }
 }
 

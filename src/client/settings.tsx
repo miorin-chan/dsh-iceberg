@@ -4,10 +4,23 @@ import { SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import { KnobRow, KnobsPanel, knobsFeedbackKey, knobsFeedbackTone } from '@miorin/dsh-plugin-knobs-ui'
 import type { KnobFeedback } from '@miorin/dsh-plugin-knobs-ui'
 import type { IcebergPreferences, SortMode } from '../lib/types.js'
-import type { IcebergTranslate } from './locale.js'
+import type { IcebergLocaleKey, IcebergTranslate } from './locale.js'
 import type { PreferencesStore } from './preferences.js'
 
 export const PACKAGE_NAME = '@miorin/dsh-iceberg'
+
+type BooleanPrefKey = Exclude<keyof IcebergPreferences, 'defaultSort'>
+
+const BOOLEAN_KNOBS: readonly {
+  readonly field: BooleanPrefKey
+  readonly titleKey: IcebergLocaleKey
+  readonly descKey: IcebergLocaleKey
+}[] = [
+  { field: 'includeTests', titleKey: 'settings.includeTests', descKey: 'settings.includeTestsDesc' },
+  { field: 'includeDocs', titleKey: 'settings.includeDocs', descKey: 'settings.includeDocsDesc' },
+  { field: 'includeLocks', titleKey: 'settings.includeLocks', descKey: 'settings.includeLocksDesc' },
+  { field: 'showFilesHeaderAction', titleKey: 'settings.showFilesAction', descKey: 'settings.showFilesActionDesc' },
+]
 
 export interface IcebergDetailSettingsProps {
   readonly view: 'summary' | 'page'
@@ -57,58 +70,22 @@ export function IcebergDetailSettings({ view, preferences, t }: IcebergDetailSet
           />
         )}
       />
-      <KnobRow
-        title={t('settings.includeTests')}
-        description={t('settings.includeTestsDesc')}
-        onTitleClick={() => { applyPatch('includeTests', { includeTests: !prefs.includeTests }) }}
-        feedback={feedbackFor('includeTests')}
-        control={(
-          <Switch
-            checked={prefs.includeTests}
-            label={t('settings.includeTests')}
-            onChange={next => { applyPatch('includeTests', { includeTests: next }) }}
-          />
-        )}
-      />
-      <KnobRow
-        title={t('settings.includeDocs')}
-        description={t('settings.includeDocsDesc')}
-        onTitleClick={() => { applyPatch('includeDocs', { includeDocs: !prefs.includeDocs }) }}
-        feedback={feedbackFor('includeDocs')}
-        control={(
-          <Switch
-            checked={prefs.includeDocs}
-            label={t('settings.includeDocs')}
-            onChange={next => { applyPatch('includeDocs', { includeDocs: next }) }}
-          />
-        )}
-      />
-      <KnobRow
-        title={t('settings.includeLocks')}
-        description={t('settings.includeLocksDesc')}
-        onTitleClick={() => { applyPatch('includeLocks', { includeLocks: !prefs.includeLocks }) }}
-        feedback={feedbackFor('includeLocks')}
-        control={(
-          <Switch
-            checked={prefs.includeLocks}
-            label={t('settings.includeLocks')}
-            onChange={next => { applyPatch('includeLocks', { includeLocks: next }) }}
-          />
-        )}
-      />
-      <KnobRow
-        title={t('settings.showFilesAction')}
-        description={t('settings.showFilesActionDesc')}
-        onTitleClick={() => { applyPatch('showFilesHeaderAction', { showFilesHeaderAction: !prefs.showFilesHeaderAction }) }}
-        feedback={feedbackFor('showFilesHeaderAction')}
-        control={(
-          <Switch
-            checked={prefs.showFilesHeaderAction}
-            label={t('settings.showFilesAction')}
-            onChange={next => { applyPatch('showFilesHeaderAction', { showFilesHeaderAction: next }) }}
-          />
-        )}
-      />
+      {BOOLEAN_KNOBS.map(({ field, titleKey, descKey }) => (
+        <KnobRow
+          key={field}
+          title={t(titleKey)}
+          description={t(descKey)}
+          onTitleClick={() => { applyPatch(field, { [field]: !prefs[field] }) }}
+          feedback={feedbackFor(field)}
+          control={(
+            <Switch
+              checked={prefs[field]}
+              label={t(titleKey)}
+              onChange={next => { applyPatch(field, { [field]: next }) }}
+            />
+          )}
+        />
+      ))}
     </KnobsPanel>
   )
 }

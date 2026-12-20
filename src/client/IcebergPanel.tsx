@@ -30,7 +30,6 @@ import { SortBarsIcon } from './icons.js'
 import { languageColor, shortLanguageName } from './language-colors.js'
 import type { IcebergTranslate } from './locale.js'
 import type { PreferencesStore } from './preferences.js'
-import { icebergCss } from './styles.js'
 
 const MAX_LEGEND_CHIPS = 4
 
@@ -99,7 +98,6 @@ function formatNumber(n: number): string {
 
 function formatPct(value: number): string {
   const pct = value * 100
-  if (pct >= 10) return `${pct.toFixed(1)}%`
   if (pct >= 0.1) return `${pct.toFixed(1)}%`
   return pct > 0 ? '<0.1%' : '0%'
 }
@@ -145,8 +143,6 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
   const [openError, setOpenError] = useState<string | undefined>(undefined)
 
   const inputRef = useRef<HTMLInputElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
   const savedExpandedRef = useRef<ReadonlySet<string> | null>(null)
   const lastRevealRef = useRef<string | undefined>(undefined)
 
@@ -330,14 +326,11 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
 
   return (
     <div
-      ref={panelRef}
       className="dsh-iceberg-page"
       data-iceberg-page
       data-sort-mode={sortMode}
       onKeyDown={handlePanelKeyDown}
     >
-      <style>{icebergCss}</style>
-
       {/* Header matching native FilesBody */}
       <div className="dsh-iceberg-header">
         {readyData !== undefined
@@ -589,7 +582,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
             </div>
           )}
 
-          <div ref={bodyRef} className="dsh-iceberg-body" data-iceberg-tree>
+          <div className="dsh-iceberg-body" data-iceberg-tree>
             {visibleRows.length === 0 ? (
               <div className="dsh-iceberg-note" data-iceberg-empty>
                 <span>{view.isFiltering ? t('filter.empty') : t('empty')}</span>
