@@ -111,7 +111,7 @@ export function apply(ctx: Context): void {
       )
       : undefined
     return (
-      <span className="dsh-iceberg-tab-title">
+      <span className="dsh-iceberg-tab-title" data-has-count={compact !== undefined || undefined}>
         <style>{icebergCss}</style>
         <span className="dsh-iceberg-tab-icon"><IcebergIcon size={16} /></span>
         <span className="dsh-iceberg-tab-label">{t('tab.title')}</span>

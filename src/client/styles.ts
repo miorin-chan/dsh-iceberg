@@ -7,6 +7,10 @@ export const icebergCss = `
   gap: 6px;
   min-width: 0;
   max-width: 100%;
+  padding-right: 18px;
+}
+.dsh-iceberg-tab-title[data-has-count='true'] {
+  padding-right: 28px;
 }
 .dsh-iceberg-tab-icon {
   flex: none;
