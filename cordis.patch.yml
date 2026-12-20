@@ -1,0 +1,6 @@
+# Activates Tip of the iceberg (`@miorin/dsh-iceberg`).
+# Host half registers authenticated `/api/iceberg.*` routes backed by `@miorin/tokei-napi`.
+# Client half registers the right-sidebar `iceberg` tab and optional Files header action.
+- insert:
+    - id: dsh-iceberg
+      name: '@miorin/dsh-iceberg'

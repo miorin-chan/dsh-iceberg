@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Spitze des Eisbergs",
+    "description": "Zeigt Codezeilen und Sprachverteilung im Dateibaum der rechten Seitenleiste mit umschaltbarer Sortierung und Filterung.",
+    "detail": "docs/DETAIL.md"
+  }
+}

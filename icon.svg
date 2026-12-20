@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none">
+  <defs>
+    <linearGradient id="dsh-iceberg-tip" x1="18" y1="4" x2="18" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DDF0FF"/>
+      <stop offset="1" stop-color="#79B4FF"/>
+    </linearGradient>
+    <linearGradient id="dsh-iceberg-mass" x1="10" y1="15" x2="26" y2="33" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4B7CF0"/>
+      <stop offset="1" stop-color="#2946A8"/>
+    </linearGradient>
+    <clipPath id="dsh-iceberg-clip">
+      <path d="M5 17H31L26.8 25.4L20.5 31.8L12.6 29.8L7.4 23.2L5 17Z"/>
+    </clipPath>
+  </defs>
+  <!-- Submerged iceberg mass representing code volume beneath the surface -->
+  <path d="M5 17H31L26.8 25.4L20.5 31.8L12.6 29.8L7.4 23.2L5 17Z" fill="url(#dsh-iceberg-mass)"/>
+  <g clip-path="url(#dsh-iceberg-clip)" opacity="0.28">
+    <rect x="6" y="19.5" width="22" height="2" rx="1" fill="#FFFFFF"/>
+    <rect x="8" y="24" width="16" height="2" rx="1" fill="#FFFFFF"/>
+    <rect x="12" y="28.3" width="9" height="1.8" rx="0.9" fill="#FFFFFF"/>
+  </g>
+  <!-- Facet ridge inside the submerged body -->
+  <path d="M18 17L20.5 31.8L26.8 25.4L31 17H18Z" fill="#1C317A" opacity="0.26"/>
+  <!-- Waterline -->
+  <line x1="3" y1="16" x2="33" y2="16" stroke="#85B8FF" stroke-width="1.5" stroke-linecap="round" opacity="0.9"/>
+  <!-- Tip above the waterline -->
+  <path d="M11 14.5L18.2 4.5L23.5 11.4L25.8 9.2L29.5 14.5H11Z" fill="url(#dsh-iceberg-tip)"/>
+  <path d="M18.2 4.5L20.2 14.5H29.5L25.8 9.2L23.5 11.4L18.2 4.5Z" fill="#5B95F0" opacity="0.5"/>
+</svg>

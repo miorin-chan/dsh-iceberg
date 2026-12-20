@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Ponta do iceberg",
+    "description": "Mostra linhas de código e linguagens em uma árvore lateral com ordenação alternável e filtragem instantânea.",
+    "detail": "docs/DETAIL.md"
+  }
+}

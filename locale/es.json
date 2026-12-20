@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "La punta del iceberg",
+    "description": "Muestra líneas de código e idiomas en un árbol de archivos lateral con orden cambiable y filtrado instantáneo.",
+    "detail": "docs/DETAIL.md"
+  }
+}
