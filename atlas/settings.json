@@ -5,6 +5,7 @@
     {
       "id": "detail",
       "control": "detail",
+      "group": "@miorin/dsh-atlas-profile#read",
       "title": {
         "de": "Spitze des Eisbergs",
         "en": "Tip of the iceberg",
