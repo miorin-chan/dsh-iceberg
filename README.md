@@ -17,8 +17,8 @@ powered by [`@miorin/tokei-napi`](../../packages/tokei-napi/README.md).
 
 ## Install and Check
 
-Included as an optional (disabled by default) member
-of **Workspace Modular Improvement Plan** (`@miorin/dsh-atlas-workspace`).
+Install `@miorin/dsh-iceberg` on its own or enable it on demand
+from **Atlas Modular Improvement Plan** (`@miorin/dsh-atlas-atlas`).
 Standalone development:
 
 ```sh

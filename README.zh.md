@@ -15,7 +15,7 @@
 
 ## 安装与检查
 
-已作为默认关闭（`enabled: false`）的可选成员纳入 **工作区模块化改良计划**（`@miorin/dsh-atlas-workspace`）。
+可独立安装 `@miorin/dsh-iceberg`，或在 **模块模块化改良计划**（`@miorin/dsh-atlas-atlas`）中按需启用。
 独立开发与校验：
 
 ```sh
