@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "owner": "@miorin/dsh-iceberg",
+  "items": [
+    {
+      "id": "detail",
+      "control": "detail",
+      "title": {
+        "de": "Spitze des Eisbergs",
+        "en": "Tip of the iceberg",
+        "es": "La punta del iceberg",
+        "fr": "La partie émergée",
+        "ja": "氷山の一角",
+        "pt": "Ponta do iceberg",
+        "ru": "Верхушка айсберга",
+        "zh": "冰山一角"
+      }
+    }
+  ]
+}
