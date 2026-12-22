@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Noted on the detail page that these settings are saved only in the current browser or desktop app.
+
 ## 0.1.0
 
 - Initial release of Tip of the iceberg (`@miorin/dsh-iceberg`), backed by `@miorin/tokei-napi`.

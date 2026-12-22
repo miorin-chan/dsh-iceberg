@@ -50,7 +50,7 @@ export function IcebergDetailSettings({ view, preferences, t }: IcebergDetailSet
   }
 
   return (
-    <KnobsPanel scope={PACKAGE_NAME} heading={t('settings.heading')} data-iceberg-settings>
+    <KnobsPanel scope={PACKAGE_NAME} heading={t('settings.heading')} note={t('localOnly')} data-iceberg-settings>
       <KnobRow
         title={t('settings.defaultSort')}
         description={t('settings.defaultSortDesc')}
