@@ -15,7 +15,7 @@
 
 ## 安装与检查
 
-可独立安装 `@miorin/dsh-iceberg`，或在 **模块模块化改良计划**（`@miorin/dsh-atlas-atlas`）中按需启用。
+安装 `@miorin/dsh-iceberg` 即可使用。
 独立开发与校验：
 
 ```sh

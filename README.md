@@ -17,8 +17,7 @@ powered by [`@miorin/tokei-napi`](../../packages/tokei-napi/README.md).
 
 ## Install and Check
 
-Install `@miorin/dsh-iceberg` on its own or enable it on demand
-from **Atlas Modular Improvement Plan** (`@miorin/dsh-atlas-atlas`).
+Install `@miorin/dsh-iceberg` to use the plugin.
 Standalone development:
 
 ```sh
