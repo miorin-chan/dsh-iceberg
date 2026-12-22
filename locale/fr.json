@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "La partie émergée",
-    "description": "Affiche les lignes de code et les langages dans une arborescence latérale avec tri configurable et filtrage instantané.",
-    "detail": "docs/DETAIL.md"
+    "description": "Affiche les lignes de code et les langages du projet dans une arborescence de la barre latérale droite, avec tri et filtrage instantané."
   }
 }

@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Ponta do iceberg",
-    "description": "Mostra linhas de código e linguagens em uma árvore lateral com ordenação alternável e filtragem instantânea.",
-    "detail": "docs/DETAIL.md"
+    "description": "Mostra as linhas de código e as linguagens do projeto em uma árvore de arquivos na barra lateral direita, com ordenação e filtragem instantânea."
   }
 }

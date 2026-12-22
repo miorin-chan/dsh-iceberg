@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "La punta del iceberg",
-    "description": "Muestra líneas de código e idiomas en un árbol de archivos lateral con orden cambiable y filtrado instantáneo.",
-    "detail": "docs/DETAIL.md"
+    "description": "Muestra las líneas de código y los lenguajes del proyecto en un árbol de archivos en la barra lateral derecha, con ordenación y filtrado instantáneo."
   }
 }
