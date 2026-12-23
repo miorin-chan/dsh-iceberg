@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
-
-- Noted on the detail page that these settings are saved only in the current browser or desktop app.
-
 ## 0.1.0
 
-- Initial release of Tip of the iceberg (`@miorin/dsh-iceberg`), backed by `@miorin/tokei-napi`.
+- Initial release of Tip of the iceberg (`@miorin/dsh-iceberg`), backed by cross-platform `@miorin/tokei-napi` (macOS,
+  Windows, and Linux).
 - Added right-sidebar code-volume file tree with `code-mixed`, `code-dirs-first`, and `name` sort view options.
 - Added semantic facet toggles (`source`, `test`, `doc`, `lock`), clickable language bar,
   instant path filtering, and native Files header action.
+- Added nested Git and Jujutsu repository discovery and `.dsh/repositories.json` configuration
+  via `@miorin/workspace-repositories`.
+- Localized the panel and detail settings into 8 languages (`en`, `zh`, `ja`, `de`, `es`,
+  `fr`, `pt`, `ru`), noting on the detail page that settings are saved only in the current browser or desktop app.

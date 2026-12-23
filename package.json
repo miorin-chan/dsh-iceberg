@@ -1,7 +1,6 @@
 {
   "name": "@miorin/dsh-iceberg",
   "version": "0.1.0",
-  "private": true,
   "license": "MIT",
   "description": "Shows project line counts and language mix in a native-style file tree with switchable sort orders and instant filtering.",
   "type": "module",
@@ -73,7 +72,7 @@
     "check": "npm run build:tools && npm run test:unit && npm run typecheck && node scripts/build.mjs --check && node scripts/sync-types.mjs --check"
   },
   "dependencies": {
-    "@miorin/tokei-napi": "link:../../packages/tokei-napi"
+    "@miorin/tokei-napi": "^0.1.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.1",
@@ -90,8 +89,8 @@
     "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.4",
     "@deepseek-ai/dsh-fs": "0.3.0-rc.4",
     "@deepseek-ai/dsh-session": "0.3.0-rc.4",
-    "@miorin/dsh-plugin-knobs-ui": "link:../../packages/dsh-plugin-knobs-ui",
-    "@miorin/workspace-repositories": "link:../../packages/workspace-repositories",
+    "@miorin/dsh-plugin-knobs-ui": "0.1.3",
+    "@miorin/workspace-repositories": "0.1.0",
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -100,5 +99,17 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "5.7.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/miorin-chan/dsh-iceberg.git"
+  },
+  "homepage": "https://github.com/miorin-chan/dsh-iceberg#readme",
+  "bugs": {
+    "url": "https://github.com/miorin-chan/dsh-iceberg/issues"
   }
 }
