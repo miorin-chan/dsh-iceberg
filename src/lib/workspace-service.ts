@@ -21,6 +21,7 @@ import {
   discoverWorkspaceRepositories,
   isPathWithin,
   loadRepositoriesConfig,
+  mapLimited,
   previewRepositoryRule,
   probeUnlistedHint,
   RepositoryConfigError,
@@ -45,6 +46,13 @@ const GLOBAL_MAX_FILES = 50_000
 const NESTED_SCAN_CONCURRENCY = 6
 const MAX_DIRTY_PATHS_BEFORE_RESCAN = 64
 const MUTATION_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
+
+const REPO_ERROR_STATUS: Readonly<Record<string, number>> = {
+  'no-cwd': 409,
+  'repository-config-conflict': 409,
+  'repository-config-invalid': 400,
+  'repository-path-unavailable': 400,
+}
 
 export interface IcebergScanner {
   isAvailable(): boolean
@@ -101,9 +109,7 @@ function loadDefaultScanner(): IcebergScanner {
 
   const ensureLoaded = () => {
     if (mod !== undefined || loadError !== undefined) return
-    try {
-      mod = require('@miorin/tokei-napi') as typeof mod
-    } catch (error) {
+    try { mod = require('@miorin/tokei-napi') as typeof mod } catch (error) {
       loadError = error instanceof Error ? error.message : String(error)
     }
   }
@@ -115,70 +121,48 @@ function loadDefaultScanner(): IcebergScanner {
     },
     async scanDirectory(root, options) {
       ensureLoaded()
-      if (typeof mod?.scanDirectory !== 'function') {
-        throw new Error(`ERR_NATIVE_UNAVAILABLE: ${loadError ?? 'native module not available'}`)
-      }
+      if (typeof mod?.scanDirectory !== 'function') throw new Error(`ERR_NATIVE_UNAVAILABLE: ${loadError ?? 'native module not available'}`)
       return mod.scanDirectory(root, options)
     },
     async parseFiles(root, relativePaths) {
       ensureLoaded()
-      if (typeof mod?.parseFiles !== 'function') {
-        throw new Error(`ERR_NATIVE_UNAVAILABLE: ${loadError ?? 'native module not available'}`)
-      }
+      if (typeof mod?.parseFiles !== 'function') throw new Error(`ERR_NATIVE_UNAVAILABLE: ${loadError ?? 'native module not available'}`)
       return mod.parseFiles(root, relativePaths)
     },
   }
 }
 
-function cacheKey(root: string): string {
-  const norm = resolve(root)
-  return process.platform === 'win32' ? norm.toLowerCase() : norm
-}
+const cacheKey = (root: string) => (process.platform === 'win32' ? resolve(root).toLowerCase() : resolve(root))
 
 function toPosixRel(from: string, to: string): string | null {
   const rel = relative(from, to)
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
-  return rel.split(sep).join('/')
-}
-
-function toRelativeIfInside(root: string, rawPath: string): string | null {
-  const abs = isAbsolute(rawPath) ? rawPath : resolve(root, rawPath)
-  return toPosixRel(root, abs)
+  return rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel.split(sep).join('/')
 }
 
 function extractMutationPath(rawArgs: unknown, cwd: string): string | null {
   if (typeof rawArgs !== 'string' || rawArgs.length > 131_072) return null
   try {
     const parsed: unknown = JSON.parse(rawArgs)
-    if (parsed === null || typeof parsed !== 'object' || !('path' in parsed)) return null
-    const value = (parsed as { path?: unknown }).path
-    return typeof value === 'string' && value !== '' && !value.includes('\0')
-      ? toRelativeIfInside(cwd, value)
-      : null
+    const value = parsed !== null && typeof parsed === 'object' ? (parsed as { path?: unknown }).path : undefined
+    if (typeof value !== 'string' || value === '' || value.includes('\0')) return null
+    return toPosixRel(cwd, isAbsolute(value) ? value : resolve(cwd, value))
   } catch {
     return null
   }
 }
 
 function isAbortError(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === 'AbortError') return true
-  if (error instanceof Error && error.name === 'AbortError') return true
+  if ((error instanceof DOMException || error instanceof Error) && error.name === 'AbortError') return true
   const message = error instanceof Error ? error.message : String(error)
   return message.includes('ERR_ABORTED') || message.toLowerCase().includes('aborted')
 }
 
-function isNativeUnavailable(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return message.includes('ERR_NATIVE_UNAVAILABLE')
-}
-
 function toSnapshotPayload(entry: WorkspaceCacheEntry, incremental: boolean): IcebergApiResponse {
-  const files = [...entry.files.values()].sort((a, b) => a.path.localeCompare(b.path))
   return {
     ok: true,
     status: 'ready',
     root: entry.root,
-    files,
+    files: [...entry.files.values()].sort((a, b) => a.path.localeCompare(b.path)),
     durationMs: entry.durationMs,
     truncated: entry.truncated,
     skippedUnrecognized: entry.skippedUnrecognized,
@@ -193,55 +177,15 @@ function toSnapshotPayload(entry: WorkspaceCacheEntry, incremental: boolean): Ic
   }
 }
 
-function repoErrorStatus(code: string): number {
-  switch (code) {
-    case 'no-cwd':
-    case 'repository-config-conflict':
-      return 409
-    case 'repository-config-invalid':
-    case 'repository-path-unavailable':
-      return 400
-    default:
-      return 500
-  }
-}
-
-function errorJson(status: number, code: string, message: string): { readonly status: number; readonly body: { readonly error: { readonly code: string; readonly message: string } } } {
-  return { status, body: { error: { code, message } } }
-}
-
-async function mapLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length)
-  let next = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const idx = next
-      next += 1
-      results[idx] = await fn(items[idx])
-    }
-  })
-  await Promise.all(workers)
-  return results
-}
-
-function findDeepestOwner(
-  nestedRoots: readonly NestedScanRoot[],
-  relPath: string,
-): NestedScanRoot | undefined {
+function findDeepestOwner(nestedRoots: readonly NestedScanRoot[], relPath: string): NestedScanRoot | undefined {
   let best: NestedScanRoot | undefined
   for (const sub of nestedRoots) {
-    if (relPath.startsWith(`${sub.rel}/`)) {
-      if (best === undefined || sub.rel.length > best.rel.length) {
-        best = sub
-      }
-    }
+    if (relPath.startsWith(`${sub.rel}/`) && (best === undefined || sub.rel.length > best.rel.length)) best = sub
   }
   return best
 }
+
+const errorJson = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } } as const)
 
 export type RepoRouteAnswer<T> =
   | { readonly status: 200; readonly body: T }
@@ -269,28 +213,27 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
   function invalidateWorkspace(root: string): void {
     const key = cacheKey(root)
     const active = inFlight.get(key)
-    if (active !== undefined) {
-      active.controller.abort()
-      inFlight.delete(key)
-    }
+    if (active !== undefined) { active.controller.abort(); inFlight.delete(key) }
     const existing = cache.get(key)
-    if (existing !== undefined) {
-      existing.stale = true
-    }
+    if (existing !== undefined) existing.stale = true
   }
 
-  function resolveSession(sessionId: string | null): { readonly ok: true; readonly sessionId: string; readonly cwd: string } | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string } {
-    if (typeof sessionId !== 'string' || sessionId === '') {
-      return { ok: false, status: 400, code: 'bad-request', message: 'sessionId is required.' }
-    }
+  async function runRepoRoute<T>(
+    sessionId: string | null,
+    fallbackMessage: string,
+    fn: (session: { readonly sessionId: string; readonly cwd: string }) => Promise<T>,
+  ): Promise<RepoRouteAnswer<T>> {
+    if (typeof sessionId !== 'string' || sessionId === '') return errorJson(400, 'bad-request', 'sessionId is required.')
     const resolved = options.sessions.getCwd(sessionId)
-    if (!resolved.found) {
-      return { ok: false, status: 404, code: 'no-session', message: 'This session is no longer available.' }
+    if (!resolved.found) return errorJson(404, 'no-session', 'This session is no longer available.')
+    if (!resolved.cwd) return errorJson(409, 'no-cwd', 'This session has no working directory.')
+    try {
+      return { status: 200, body: await fn({ sessionId, cwd: resolved.cwd }) }
+    } catch (error) {
+      if (isAbortError(error)) return errorJson(499, 'aborted', 'The request was aborted.')
+      if (error instanceof RepositoryConfigError) return errorJson(REPO_ERROR_STATUS[error.code] ?? 500, error.code, error.message)
+      return errorJson(500, 'internal', fallbackMessage)
     }
-    if (!resolved.cwd) {
-      return { ok: false, status: 409, code: 'no-cwd', message: 'This session has no working directory.' }
-    }
-    return { ok: true, sessionId, cwd: resolved.cwd }
   }
 
   async function runFullScan(root: string): Promise<WorkspaceCacheEntry> {
@@ -310,7 +253,8 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
         })
 
         const canonCwd = listing?.cwd ?? resolve(root)
-        const discoveredRepos: IcebergDiscoveredRepo[] = (listing?.repositories ?? []).map(repo => ({
+        const repos = listing?.repositories ?? []
+        const discoveredRepos: IcebergDiscoveredRepo[] = repos.map(repo => ({
           path: repo.path,
           name: repo.name,
           enclosing: repo.enclosing,
@@ -319,48 +263,31 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
           ...(repo.linkedWorktree === true ? { linkedWorktree: true } : {}),
         }))
 
-        // Collect distinct primary nested repositories strictly inside `canonCwd`.
-        // Linked worktrees (and duplicates sharing a common store with an already-included
-        // checkout) are skipped so code is never double-counted.
-        const seenCommons: string[] = []
-        for (const repo of listing?.repositories ?? []) {
-          if ((repo.enclosing || sameRepoPath(repo.path, canonCwd)) && repo.commonDir !== undefined) {
-            seenCommons.push(repo.commonDir)
-          }
-        }
-
+        // Collect distinct primary nested repos strictly inside `canonCwd`, skipping
+        // linked worktrees and checkouts sharing a common store to avoid double-counting.
+        const seenCommons = repos
+          .filter(r => (r.enclosing || sameRepoPath(r.path, canonCwd)) && r.commonDir !== undefined)
+          .map(r => r.commonDir as string)
         const nestedRoots: NestedScanRoot[] = []
-        for (const repo of listing?.repositories ?? []) {
-          if (repo.linkedWorktree === true) continue
-          if (!isPathWithin(canonCwd, repo.path)) continue
-          if (repo.commonDir !== undefined && seenCommons.some(known => sameRepoPath(known, repo.commonDir as string))) {
-            continue
-          }
+        for (const repo of repos) {
+          if (repo.linkedWorktree === true || !isPathWithin(canonCwd, repo.path)) continue
+          if (repo.commonDir !== undefined && seenCommons.some(k => sameRepoPath(k, repo.commonDir as string))) continue
           const rel = toPosixRel(canonCwd, repo.path)
-          if (rel === null) continue
-          if (nestedRoots.some(item => item.rel === rel)) continue
+          if (rel === null || nestedRoots.some(item => item.rel === rel)) continue
           if (repo.commonDir !== undefined) seenCommons.push(repo.commonDir)
           nestedRoots.push({ abs: repo.path, rel })
         }
         nestedRoots.sort((a, b) => a.rel.length - b.rel.length || a.rel.localeCompare(b.rel))
 
-        // Exclude every nested root from the outer root scan so files are scanned
-        // once under their deepest owning repository's own `.gitignore`.
-        const outerExclude = [
-          ...DEFAULT_EXCLUDE,
-          ...nestedRoots.map(item => item.rel),
-        ]
-
         const outerRes = await scanner.scanDirectory(root, {
-          exclude: outerExclude,
+          exclude: [...DEFAULT_EXCLUDE, ...nestedRoots.map(item => item.rel)],
           respectIgnore: true,
           respectParents: true,
           maxFiles: GLOBAL_MAX_FILES,
           signal,
         })
 
-        const map = new Map<string, FileCodeStat>()
-        for (const file of outerRes.files) map.set(file.path, file)
+        const map = new Map<string, FileCodeStat>(outerRes.files.map(file => [file.path, file]))
         let truncated = outerRes.truncated
         let skippedUnrecognized = outerRes.skippedUnrecognized
         let remainingBudget = Math.max(0, GLOBAL_MAX_FILES - outerRes.files.length)
@@ -368,10 +295,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
         if (nestedRoots.length > 0 && !truncated) {
           const subResults = await mapLimited(nestedRoots, NESTED_SCAN_CONCURRENCY, async sub => {
             if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError')
-            if (remainingBudget <= 0) {
-              truncated = true
-              return null
-            }
+            if (remainingBudget <= 0) { truncated = true; return null }
             const deeperExcludes = nestedRoots
               .filter(other => other.rel !== sub.rel && other.rel.startsWith(`${sub.rel}/`))
               .map(other => other.rel.slice(sub.rel.length + 1))
@@ -387,26 +311,20 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
 
           for (const item of subResults) {
             if (item === null) continue
-            const { sub, res } = item
-            skippedUnrecognized += res.skippedUnrecognized
-            if (res.truncated) truncated = true
-            for (const file of res.files) {
-              if (map.size >= GLOBAL_MAX_FILES) {
-                truncated = true
-                break
-              }
-              const prefixed = `${sub.rel}/${file.path}`
+            skippedUnrecognized += item.res.skippedUnrecognized
+            if (item.res.truncated) truncated = true
+            for (const file of item.res.files) {
+              if (map.size >= GLOBAL_MAX_FILES) { truncated = true; break }
+              const prefixed = `${item.sub.rel}/${file.path}`
               map.set(prefixed, { ...file, path: prefixed })
             }
             remainingBudget = Math.max(0, GLOBAL_MAX_FILES - map.size)
           }
         }
 
-        const listedRoots = (listing?.repositories ?? []).map(r => r.path)
-        const listedCommons = (listing?.repositories ?? []).flatMap(r => (r.commonDir ? [r.commonDir] : []))
         const hint = await probeUnlistedHint(fs, root, signal, {
-          listedRoots,
-          listedCommons,
+          listedRoots: repos.map(r => r.path),
+          listedCommons: repos.flatMap(r => (r.commonDir ? [r.commonDir] : [])),
         }).catch(error => {
           if (isAbortError(error)) throw error
           return { directories: [] }
@@ -433,9 +351,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
         if (resolvedKey !== key) cache.set(resolvedKey, entry)
         return entry
       } finally {
-        if (inFlight.get(key)?.controller === controller) {
-          inFlight.delete(key)
-        }
+        if (inFlight.get(key)?.controller === controller) inFlight.delete(key)
       }
     })()
 
@@ -446,14 +362,10 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
   async function applyIncremental(entry: WorkspaceCacheEntry): Promise<IcebergApiResponse | undefined> {
     const paths = [...entry.dirtyPaths]
     if (paths.length === 0) return toSnapshotPayload(entry, false)
-    if (paths.length > MAX_DIRTY_PATHS_BEFORE_RESCAN || entry.stale) {
-      entry.stale = true
-      return undefined
-    }
+    if (paths.length > MAX_DIRTY_PATHS_BEFORE_RESCAN || entry.stale) { entry.stale = true; return undefined }
     entry.dirtyPaths.clear()
     try {
       const start = performance.now()
-      // Group mutated paths by their deepest owning repository root.
       const byOwner = new Map<string, { readonly abs: string; readonly prefix: string; readonly paths: string[] }>()
       for (const relPath of paths) {
         const owner = findDeepestOwner(entry.nestedRoots, relPath)
@@ -462,22 +374,14 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
         const localPath = owner === undefined ? relPath : relPath.slice(prefix.length)
         if (localPath === '') continue
         let bucket = byOwner.get(abs)
-        if (bucket === undefined) {
-          bucket = { abs, prefix, paths: [] }
-          byOwner.set(abs, bucket)
-        }
+        if (bucket === undefined) { bucket = { abs, prefix, paths: [] }; byOwner.set(abs, bucket) }
         bucket.paths.push(localPath)
       }
-
       for (const bucket of byOwner.values()) {
         const batch = await scanner.parseFiles(bucket.abs, bucket.paths)
         for (const rel of batch.removed) entry.files.delete(`${bucket.prefix}${rel}`)
-        for (const file of batch.files) {
-          const fullRel = `${bucket.prefix}${file.path}`
-          entry.files.set(fullRel, { ...file, path: fullRel })
-        }
+        for (const file of batch.files) entry.files.set(`${bucket.prefix}${file.path}`, { ...file, path: `${bucket.prefix}${file.path}` })
       }
-
       entry.durationMs = Math.max(0, performance.now() - start)
       entry.scannedAt = Date.now()
       return toSnapshotPayload(entry, true)
@@ -488,31 +392,13 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
     }
   }
 
-  async function configRevisionChanged(root: string, cachedRevision: string, signal?: AbortSignal): Promise<boolean> {
-    try {
-      const target = await requireCwdTarget(fs, root, signal)
-      const current = await loadRepositoriesConfig(fs, target, signal)
-      return current.revision !== cachedRevision
-    } catch {
-      return false
-    }
-  }
-
   return {
     async snapshot(sessionId, forceRefresh, reqSignal) {
-      if (typeof sessionId !== 'string' || sessionId === '') {
-        return { status: 400, body: { ok: false, error: 'missing-session' } }
-      }
+      if (typeof sessionId !== 'string' || sessionId === '') return { status: 400, body: { ok: false, error: 'missing-session' } }
       const resolved = options.sessions.getCwd(sessionId)
-      if (!resolved.found) {
-        return { status: 404, body: { ok: false, error: 'unknown-session' } }
-      }
-      if (!resolved.cwd) {
-        return { status: 200, body: { ok: true, status: 'no-workspace' } }
-      }
-      if (reqSignal?.aborted || disposed) {
-        return { status: 499, body: { ok: false, error: 'aborted' } }
-      }
+      if (!resolved.found) return { status: 404, body: { ok: false, error: 'unknown-session' } }
+      if (!resolved.cwd) return { status: 200, body: { ok: true, status: 'no-workspace' } }
+      if (reqSignal?.aborted || disposed) return { status: 499, body: { ok: false, error: 'aborted' } }
       if (!scanner.isAvailable()) {
         return { status: 503, body: { ok: false, error: 'native-unavailable', detail: 'Native @miorin/tokei-napi binary is missing for this platform.' } }
       }
@@ -520,128 +406,95 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
       const root = resolved.cwd
       const cached = cache.get(cacheKey(root))
       if (!forceRefresh && cached !== undefined && !cached.stale) {
-        // Re-check `.dsh/repositories.json` revision cheaply so edits made in VCS Panel take effect immediately.
-        const changed = await configRevisionChanged(root, cached.configRevision, reqSignal)
-        if (!changed) {
-          if (cached.dirtyPaths.size === 0) {
-            return { status: 200, body: toSnapshotPayload(cached, false) }
-          }
-          const updated = await applyIncremental(cached)
-          if (updated !== undefined) {
-            return { status: 200, body: updated }
-          }
-        } else {
+        const configChanged = await requireCwdTarget(fs, root, reqSignal)
+          .then(target => loadRepositoriesConfig(fs, target, reqSignal))
+          .then(current => current.revision !== cached.configRevision)
+          .catch(() => false)
+        if (configChanged) {
           cached.stale = true
+        } else if (cached.dirtyPaths.size === 0) {
+          return { status: 200, body: toSnapshotPayload(cached, false) }
+        } else {
+          const updated = await applyIncremental(cached)
+          if (updated !== undefined) return { status: 200, body: updated }
         }
       }
 
       try {
-        const fresh = await runFullScan(root)
-        return { status: 200, body: toSnapshotPayload(fresh, false) }
+        return { status: 200, body: toSnapshotPayload(await runFullScan(root), false) }
       } catch (error) {
-        if (isAbortError(error)) {
-          return { status: 499, body: { ok: false, error: 'aborted' } }
-        }
-        if (isNativeUnavailable(error)) {
-          return { status: 503, body: { ok: false, error: 'native-unavailable', detail: error instanceof Error ? error.message : String(error) } }
-        }
-        return { status: 500, body: { ok: false, error: 'scan-failed', detail: error instanceof Error ? error.message : String(error) } }
+        if (isAbortError(error)) return { status: 499, body: { ok: false, error: 'aborted' } }
+        const detail = error instanceof Error ? error.message : String(error)
+        return detail.includes('ERR_NATIVE_UNAVAILABLE')
+          ? { status: 503, body: { ok: false, error: 'native-unavailable', detail } }
+          : { status: 500, body: { ok: false, error: 'scan-failed', detail } }
       }
     },
 
-    async repositoryConfig(sessionId, signal) {
-      const session = resolveSession(sessionId)
-      if (!session.ok) return errorJson(session.status, session.code, session.message)
-      try {
-        const body = await describeRepositoriesConfig(fs, session.cwd, signal)
-        return { status: 200, body }
-      } catch (error) {
-        if (error instanceof RepositoryConfigError) return errorJson(repoErrorStatus(error.code), error.code, error.message)
-        return errorJson(500, 'internal', 'The repository configuration could not be loaded.')
-      }
-    },
+    repositoryConfig: (sessionId, signal) => runRepoRoute(
+      sessionId,
+      'The repository configuration could not be loaded.',
+      ({ cwd }) => describeRepositoriesConfig(fs, cwd, signal),
+    ),
 
-    async repositoryPreview(sessionId, kind, path, signal) {
-      const session = resolveSession(sessionId)
-      if (!session.ok) return errorJson(session.status, session.code, session.message)
-      try {
-        const body = await previewRepositoryRule(fs, session.cwd, kind, path, signal)
-        return { status: 200, body }
-      } catch (error) {
-        if (error instanceof RepositoryConfigError) return errorJson(repoErrorStatus(error.code), error.code, error.message)
-        return errorJson(500, 'internal', 'The preview could not be completed.')
-      }
-    },
+    repositoryPreview: (sessionId, kind, path, signal) => runRepoRoute(
+      sessionId,
+      'The preview could not be completed.',
+      ({ cwd }) => previewRepositoryRule(fs, cwd, kind, path, signal),
+    ),
 
-    async repositoryScan(sessionId, signal) {
-      const session = resolveSession(sessionId)
-      if (!session.ok) return errorJson(session.status, session.code, session.message)
-      try {
-        const listing = await discoverWorkspaceRepositories(fs, session.cwd, signal)
-        const roots = listing.repositories.map(repo => repo.path)
-        const commons = listing.repositories.flatMap(repo => (repo.commonDir ? [repo.commonDir] : []))
-        const body = await scanUnlistedRepositories(fs, session.cwd, { roots, commons }, signal)
-        return { status: 200, body }
-      } catch (error) {
-        if (isAbortError(error)) return errorJson(499, 'aborted', 'The scan was aborted.')
-        if (error instanceof RepositoryConfigError) return errorJson(repoErrorStatus(error.code), error.code, error.message)
-        return errorJson(500, 'internal', 'The repository scan could not be completed.')
-      }
-    },
+    repositoryScan: (sessionId, signal) => runRepoRoute(
+      sessionId,
+      'The repository scan could not be completed.',
+      async ({ cwd }) => {
+        const listing = await discoverWorkspaceRepositories(fs, cwd, signal)
+        return scanUnlistedRepositories(fs, cwd, {
+          roots: listing.repositories.map(r => r.path),
+          commons: listing.repositories.flatMap(r => (r.commonDir ? [r.commonDir] : [])),
+        }, signal)
+      },
+    ),
 
-    async saveRepositoryConfig(sessionId, body, signal) {
-      const session = resolveSession(sessionId)
-      if (!session.ok) return errorJson(session.status, session.code, session.message)
-      try {
-        const saved = await saveRepositoriesConfig(fs, session.cwd, session.sessionId, body, signal)
-        invalidateWorkspace(session.cwd)
-        return { status: 200, body: saved }
-      } catch (error) {
-        if (error instanceof RepositoryConfigError) return errorJson(repoErrorStatus(error.code), error.code, error.message)
-        return errorJson(500, 'internal', 'The repository configuration could not be saved.')
-      }
-    },
+    saveRepositoryConfig: (sessionId, body, signal) => runRepoRoute(
+      sessionId,
+      'The repository configuration could not be saved.',
+      async ({ sessionId: sid, cwd }) => {
+        const saved = await saveRepositoriesConfig(fs, cwd, sid, body, signal)
+        invalidateWorkspace(cwd)
+        return saved
+      },
+    ),
 
     observeEvent(cwd, event) {
       if (!cwd || typeof event?.type !== 'string') return
       const data = event.data
       if (event.type === 'tool/call' && data !== undefined) {
-        const name = typeof data.name === 'string' ? data.name : ''
         const callId = typeof data.callId === 'string' ? data.callId : undefined
-        if (callId !== undefined && MUTATION_TOOLS.has(name)) {
+        if (callId !== undefined && typeof data.name === 'string' && MUTATION_TOOLS.has(data.name)) {
           const relPath = extractMutationPath(data.arguments, cwd)
-          if (relPath !== null) {
-            pendingCallPaths.set(callId, { cwd, relPath })
-          }
+          if (relPath !== null) pendingCallPaths.set(callId, { cwd, relPath })
         }
         return
       }
       if (event.type === 'tool/result' && data !== undefined) {
         const message = data.message as { isError?: boolean; source?: { callId?: string } } | undefined
         const callId = message?.source?.callId
-        if (typeof callId === 'string') {
-          const pending = pendingCallPaths.get(callId)
-          pendingCallPaths.delete(callId)
-          if (pending !== undefined && message?.isError !== true) {
-            const entry = cache.get(cacheKey(pending.cwd))
-            if (entry !== undefined) {
-              if (pending.relPath === '.dsh/repositories.json') {
-                entry.stale = true
-              } else if (entry.dirtyPaths.size >= MAX_DIRTY_PATHS_BEFORE_RESCAN) {
-                entry.stale = true
-              } else {
-                entry.dirtyPaths.add(pending.relPath)
-              }
-            }
-          }
+        if (typeof callId !== 'string') return
+        const pending = pendingCallPaths.get(callId)
+        pendingCallPaths.delete(callId)
+        if (pending === undefined || message?.isError === true) return
+        const entry = cache.get(cacheKey(pending.cwd))
+        if (entry === undefined) return
+        if (pending.relPath === '.dsh/repositories.json' || entry.dirtyPaths.size >= MAX_DIRTY_PATHS_BEFORE_RESCAN) {
+          entry.stale = true
+        } else {
+          entry.dirtyPaths.add(pending.relPath)
         }
         return
       }
       if (event.type === 'workspace/changes') {
         const entry = cache.get(cacheKey(cwd))
-        if (entry !== undefined && entry.dirtyPaths.size === 0) {
-          entry.stale = true
-        }
+        if (entry !== undefined && entry.dirtyPaths.size === 0) entry.stale = true
       }
     },
 
@@ -663,32 +516,22 @@ export interface RouteRegistration {
 }
 
 function readParam(request: Request, key: string): string | null {
-  try {
-    return new URL(request.url, 'http://127.0.0.1').searchParams.get(key)
-  } catch {
-    return null
-  }
+  try { return new URL(request.url, 'http://127.0.0.1').searchParams.get(key) } catch { return null }
 }
 
-function jsonResponse(status: number, body: unknown): Response {
-  return Response.json(body, {
-    status,
-    headers: { 'Cache-Control': 'no-store' },
-  })
-}
+const jsonResponse = (status: number, body: unknown) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 
-function makeSnapshotRoute(
-  service: IcebergService,
+function route(
   path: string,
-  method: 'GET' | 'POST',
-  forceRefresh: boolean,
+  methods: readonly ('GET' | 'POST')[],
+  handler: (request: Request) => Promise<{ readonly status: number; readonly body: unknown }>,
 ): RouteRegistration {
   return {
     path,
-    methods: [method],
+    methods,
     requestBody: 'buffered',
     async fetch(request) {
-      const res = await service.snapshot(readParam(request, 'sessionId'), forceRefresh, request.signal)
+      const res = await handler(request)
       return jsonResponse(res.status, res.body)
     },
   }
@@ -697,68 +540,32 @@ function makeSnapshotRoute(
 /** Build all authenticated HTTP routes registered on `ctx.connection.fetch`. */
 export function createIcebergRoutes(service: IcebergService): readonly RouteRegistration[] {
   return [
-    makeSnapshotRoute(service, SNAPSHOT_ROUTE, 'GET', false),
-    makeSnapshotRoute(service, REFRESH_ROUTE, 'POST', true),
-    {
-      path: REPO_CONFIG_ROUTE,
-      methods: ['GET', 'POST'],
-      requestBody: 'buffered',
-      async fetch(request) {
-        if (request.method === 'GET') {
-          const res = await service.repositoryConfig(readParam(request, 'sessionId'), request.signal)
-          return jsonResponse(res.status, res.body)
-        }
-        const site = request.headers.get('sec-fetch-site')
-        if (site !== null && site !== 'same-origin' && site !== 'none') {
-          return jsonResponse(403, { error: { code: 'forbidden', message: 'Cross-site repository config writes are forbidden.' } })
-        }
-        let body: Record<string, unknown>
-        try {
-          const parsed: unknown = await request.json()
-          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            return jsonResponse(400, { error: { code: 'repository-config-invalid', message: 'Expected a JSON object.' } })
-          }
-          body = parsed as Record<string, unknown>
-        } catch {
-          return jsonResponse(400, { error: { code: 'repository-config-invalid', message: 'Invalid JSON request body.' } })
-        }
-        const sessionId = typeof body.sessionId === 'string' ? body.sessionId : readParam(request, 'sessionId')
-        const res = await service.saveRepositoryConfig(
-          sessionId,
-          {
-            revision: body.revision,
-            scanDirectories: body.scanDirectories,
-            repositories: body.repositories,
-            repositoryLimit: body.repositoryLimit,
-            backends: body.backends,
-          },
-          request.signal,
-        )
-        return jsonResponse(res.status, res.body)
-      },
-    },
-    {
-      path: REPO_PREVIEW_ROUTE,
-      methods: ['GET'],
-      requestBody: 'buffered',
-      async fetch(request) {
-        const res = await service.repositoryPreview(
-          readParam(request, 'sessionId'),
-          readParam(request, 'kind'),
-          readParam(request, 'path'),
-          request.signal,
-        )
-        return jsonResponse(res.status, res.body)
-      },
-    },
-    {
-      path: REPO_SCAN_ROUTE,
-      methods: ['GET'],
-      requestBody: 'buffered',
-      async fetch(request) {
-        const res = await service.repositoryScan(readParam(request, 'sessionId'), request.signal)
-        return jsonResponse(res.status, res.body)
-      },
-    },
+    route(SNAPSHOT_ROUTE, ['GET'], req => service.snapshot(readParam(req, 'sessionId'), false, req.signal)),
+    route(REFRESH_ROUTE, ['POST'], req => service.snapshot(readParam(req, 'sessionId'), true, req.signal)),
+    route(REPO_PREVIEW_ROUTE, ['GET'], req => service.repositoryPreview(readParam(req, 'sessionId'), readParam(req, 'kind'), readParam(req, 'path'), req.signal)),
+    route(REPO_SCAN_ROUTE, ['GET'], req => service.repositoryScan(readParam(req, 'sessionId'), req.signal)),
+    route(REPO_CONFIG_ROUTE, ['GET', 'POST'], async req => {
+      if (req.method === 'GET') return service.repositoryConfig(readParam(req, 'sessionId'), req.signal)
+      const site = req.headers.get('sec-fetch-site')
+      if (site !== null && site !== 'same-origin' && site !== 'none') {
+        return errorJson(403, 'forbidden', 'Cross-site repository config writes are forbidden.')
+      }
+      let parsed: unknown
+      try { parsed = await req.json() } catch {
+        return errorJson(400, 'repository-config-invalid', 'Invalid JSON request body.')
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return errorJson(400, 'repository-config-invalid', 'Expected a JSON object.')
+      }
+      const body = parsed as Record<string, unknown>
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId : readParam(req, 'sessionId')
+      return service.saveRepositoryConfig(sessionId, {
+        revision: body.revision,
+        scanDirectories: body.scanDirectories,
+        repositories: body.repositories,
+        repositoryLimit: body.repositoryLimit,
+        backends: body.backends,
+      }, req.signal)
+    }),
   ]
 }

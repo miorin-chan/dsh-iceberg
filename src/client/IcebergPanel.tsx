@@ -752,7 +752,6 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
           repositories={readyData?.repositories ?? []}
           truncation={readyData?.repositoriesTruncation ?? null}
           showBackendChoice={false}
-          showLimitControl
           locale={locale}
           onCancel={() => { setManageReposOpen(false) }}
           onSaved={() => {
