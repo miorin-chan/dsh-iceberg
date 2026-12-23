@@ -83,6 +83,11 @@ function loadDefaultScanner(): IcebergScanner {
   }
 }
 
+function cacheKey(root: string): string {
+  const norm = resolve(root)
+  return process.platform === 'win32' ? norm.toLowerCase() : norm
+}
+
 function toRelativeIfInside(root: string, rawPath: string): string | null {
   const abs = isAbsolute(rawPath) ? rawPath : resolve(root, rawPath)
   const rel = relative(root, abs)
@@ -145,7 +150,8 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
   let disposed = false
 
   async function runFullScan(root: string): Promise<WorkspaceCacheEntry> {
-    const existing = inFlight.get(root)
+    const key = cacheKey(root)
+    const existing = inFlight.get(key)
     if (existing !== undefined) return existing.promise
 
     const controller = new AbortController()
@@ -167,17 +173,18 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
           dirtyPaths: new Set(),
           stale: false,
         }
-        cache.set(root, entry)
-        if (res.root !== root) cache.set(res.root, entry)
+        cache.set(key, entry)
+        const resolvedKey = cacheKey(res.root)
+        if (resolvedKey !== key) cache.set(resolvedKey, entry)
         return entry
       } finally {
-        if (inFlight.get(root)?.controller === controller) {
-          inFlight.delete(root)
+        if (inFlight.get(key)?.controller === controller) {
+          inFlight.delete(key)
         }
       }
     })()
 
-    inFlight.set(root, { controller, promise })
+    inFlight.set(key, { controller, promise })
     return promise
   }
 
@@ -224,7 +231,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
       }
 
       const root = resolved.cwd
-      const cached = cache.get(root)
+      const cached = cache.get(cacheKey(root))
       if (!forceRefresh && cached !== undefined && !cached.stale) {
         if (cached.dirtyPaths.size === 0) {
           return { status: 200, body: toSnapshotPayload(cached, false) }
@@ -270,7 +277,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
           const pending = pendingCallPaths.get(callId)
           pendingCallPaths.delete(callId)
           if (pending !== undefined && message?.isError !== true) {
-            const entry = cache.get(pending.cwd)
+            const entry = cache.get(cacheKey(pending.cwd))
             if (entry !== undefined) {
               if (entry.dirtyPaths.size >= MAX_DIRTY_PATHS_BEFORE_RESCAN) entry.stale = true
               else entry.dirtyPaths.add(pending.relPath)
@@ -280,7 +287,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
         return
       }
       if (event.type === 'workspace/changes') {
-        const entry = cache.get(cwd)
+        const entry = cache.get(cacheKey(cwd))
         if (entry !== undefined && entry.dirtyPaths.size === 0) {
           entry.stale = true
         }

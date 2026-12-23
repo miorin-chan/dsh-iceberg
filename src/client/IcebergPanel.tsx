@@ -73,8 +73,11 @@ export function joinWorkspacePath(root: string, relativePath: string): string {
 function relativizePath(root: string, target: string): string | undefined {
   const normRoot = root.replace(/\\/g, '/').replace(/\/+$/, '')
   const normTarget = target.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (normTarget === normRoot) return ''
-  if (normTarget.startsWith(`${normRoot}/`)) return normTarget.slice(normRoot.length + 1)
+  const caseless = /^[a-z]:(?:\/|$)/i.test(normRoot) || normRoot.startsWith('//')
+  const cmpRoot = caseless ? normRoot.toLowerCase() : normRoot
+  const cmpTarget = caseless ? normTarget.toLowerCase() : normTarget
+  if (cmpTarget === cmpRoot) return ''
+  if (cmpTarget.startsWith(`${cmpRoot}/`)) return normTarget.slice(normRoot.length + 1)
   return undefined
 }
 
