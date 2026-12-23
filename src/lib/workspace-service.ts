@@ -23,7 +23,6 @@ import {
   loadRepositoriesConfig,
   mapLimited,
   previewRepositoryRule,
-  probeUnlistedHint,
   RepositoryConfigError,
   requireCwdTarget,
   sameRepoPath,
@@ -246,7 +245,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
       const startedAt = performance.now()
       try {
         const signal = controller.signal
-        const listing = await discoverWorkspaceRepositories(fs, root, signal).catch(error => {
+        const listing = await discoverWorkspaceRepositories(fs, root, signal, { includeUnlistedHint: true }).catch(error => {
           if (isAbortError(error)) throw error
           options.warn?.(`repository discovery failed for ${root}: ${error instanceof Error ? error.message : String(error)}`)
           return null
@@ -322,14 +321,6 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
           }
         }
 
-        const hint = await probeUnlistedHint(fs, root, signal, {
-          listedRoots: repos.map(r => r.path),
-          listedCommons: repos.flatMap(r => (r.commonDir ? [r.commonDir] : [])),
-        }).catch(error => {
-          if (isAbortError(error)) throw error
-          return { directories: [] }
-        })
-
         const entry: WorkspaceCacheEntry = {
           root: outerRes.root,
           files: map,
@@ -342,7 +333,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
           nestedRoots,
           repositories: discoveredRepos,
           repositoriesTruncation: listing?.truncation ?? null,
-          unlistedHint: hint.directories,
+          unlistedHint: listing?.unlistedHint ?? [],
           configRevision: listing?.configRevision ?? 'absent',
           ...(listing?.configError !== undefined ? { configError: listing.configError } : {}),
         }
