@@ -18,6 +18,8 @@ function createPrimitivesStub() {
   return {
     Button: ({ children, onClick, disabled, ...rest }: Record<string, unknown>) =>
       React.createElement('button', { type: 'button', onClick, disabled, ...rest }, children as React.ReactNode),
+    Input: React.forwardRef<HTMLInputElement, Record<string, unknown>>((props, ref) =>
+      React.createElement('input', { ref, ...props })),
     FileTypeIcon: () => React.createElement('span', { 'data-file-icon': true }),
     IconCloseOutlineRegular: Icon,
     IconFolderCloseRegular: Icon,
@@ -94,6 +96,8 @@ async function loadClientBundle() {
     console,
     AbortController,
     Response,
+    URL,
+    URLSearchParams,
     queueMicrotask,
     setTimeout,
     clearTimeout,
@@ -133,21 +137,61 @@ test('client bundle registers tab, files header action, settings, and disposes c
   Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true })
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    ok: true,
-    status: 'ready',
-    root: '/repo',
-    durationMs: 4,
-    truncated: false,
-    skippedUnrecognized: 0,
-    scannedAt: Date.now(),
-    incremental: false,
-    files: [
-      { path: 'src/big.css', language: 'CSS', code: 300, comments: 5, blanks: 10, blobs: [], mtimeMs: 1, sizeBytes: 1 },
-      { path: 'src/sub/app.ts', language: 'TypeScript', code: 120, comments: 2, blanks: 5, blobs: [], mtimeMs: 1, sizeBytes: 1 },
-      { path: 'test/app.test.ts', language: 'TypeScript', code: 200, comments: 0, blanks: 5, blobs: [], mtimeMs: 1, sizeBytes: 1 },
-    ],
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  const savedPayloads: unknown[] = []
+  let snapshotFetches = 0
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input), 'http://127.0.0.1')
+    if (url.pathname === '/api/iceberg.repository-config' && init?.method === 'POST') {
+      savedPayloads.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify({
+        scanDirectories: [{ path: 'plugins', available: true }],
+        repositories: [],
+        repositoryLimit: 50,
+        backends: [],
+        revision: 'rev-2',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.pathname === '/api/iceberg.repository-config') {
+      return new Response(JSON.stringify({
+        scanDirectories: [],
+        repositories: [],
+        repositoryLimit: 50,
+        backends: [],
+        revision: 'rev-1',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.pathname === '/api/iceberg.repository-scan') {
+      return new Response(JSON.stringify({
+        roots: [
+          { path: 'plugins/a', vcs: 'git' },
+          { path: 'plugins/b', vcs: 'jujutsu' },
+        ],
+        directories: [{ path: 'plugins', count: 2, roots: [{ path: 'plugins/a', vcs: 'git' }, { path: 'plugins/b', vcs: 'jujutsu' }] }],
+        truncated: false,
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    snapshotFetches += 1
+    return new Response(JSON.stringify({
+      ok: true,
+      status: 'ready',
+      root: '/repo',
+      durationMs: 4,
+      truncated: false,
+      skippedUnrecognized: 0,
+      scannedAt: Date.now(),
+      incremental: false,
+      repositories: [{ path: '/repo', name: 'repo', enclosing: true, availableVcs: ['git'], sources: [{ kind: 'default' }] }],
+      repositoriesTruncation: null,
+      nestedRepoCount: savedPayloads.length > 0 ? 2 : 0,
+      unlistedHint: savedPayloads.length > 0 ? [] : ['plugins'],
+      configRevision: savedPayloads.length > 0 ? 'rev-2' : 'rev-1',
+      files: [
+        { path: 'src/big.css', language: 'CSS', code: 300, comments: 5, blanks: 10, blobs: [], mtimeMs: 1, sizeBytes: 1 },
+        { path: 'src/sub/app.ts', language: 'TypeScript', code: 120, comments: 2, blanks: 5, blobs: [], mtimeMs: 1, sizeBytes: 1 },
+        { path: 'test/app.test.ts', language: 'TypeScript', code: 200, comments: 0, blanks: 5, blobs: [], mtimeMs: 1, sizeBytes: 1 },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
 
   const cleanups: (() => void)[] = []
   const registeredSlots = new Map<string, { meta: Record<string, unknown>; component: ComponentType<Record<string, unknown>> }>()
@@ -259,6 +303,42 @@ test('client bundle registers tab, files header action, settings, and disposes c
       address: 'dsh-resource://file/session/s1//repo/src/big.css',
       options: { paneId: 'p1' },
     }])
+
+    // Unlisted nested repo hint appears and opens the shared RepositoryConfigDialog.
+    assert.ok(container.querySelector('[data-iceberg-unlisted-hint]'))
+    await React.act(async () => {
+      ;(container.querySelector('[data-iceberg-unlisted-open]') as HTMLButtonElement).click()
+      await flush()
+    })
+    const dialog = container.querySelector('[role="dialog"]') as HTMLFormElement
+    assert.ok(dialog)
+    await React.act(async () => {
+      ;(dialog.querySelector('.ws-repo-scan') as HTMLButtonElement).click()
+      await flush()
+    })
+    const dirRow = dialog.querySelector('[data-ws-repo-scan-dir="plugins"]')
+    assert.ok(dirRow)
+    await React.act(async () => {
+      ;(dirRow.querySelector('button') as HTMLButtonElement).click()
+      await flush()
+    })
+    const beforeSaveFetches = snapshotFetches
+    await React.act(async () => {
+      ;(dialog.querySelector('.ws-repo-save') as HTMLButtonElement).click()
+      await flush()
+    })
+    assert.equal(savedPayloads.length, 1)
+    assert.deepEqual(savedPayloads[0], {
+      sessionId: 's1',
+      revision: 'rev-1',
+      scanDirectories: ['plugins'],
+      repositories: [],
+      repositoryLimit: 50,
+      backends: [],
+    })
+    assert.equal(container.querySelector('[role="dialog"]'), null)
+    assert.ok(snapshotFetches > beforeSaveFetches, 'saving repositories.json refreshes the snapshot')
+    assert.equal(container.querySelector('[data-iceberg-unlisted-hint]'), null)
 
     // Verify plugin detail settings (`plugins.bundle.config`): hidden in summary, interactive in page.
     const Settings = registeredSlots.get('plugins.bundle.config:@miorin/dsh-iceberg')!.component

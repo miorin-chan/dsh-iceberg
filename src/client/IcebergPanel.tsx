@@ -16,6 +16,7 @@ import {
   classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import { RepositoryConfigDialog } from '@miorin/workspace-repositories/react'
 import { activeFacetsFromPreferences } from '../lib/facets.js'
 import {
   ancestorPathsOf,
@@ -26,10 +27,11 @@ import {
 } from '../lib/tree.js'
 import type { FacetId, SortMode } from '../lib/types.js'
 import type { SnapshotClientStore } from './client-store.js'
-import { SortBarsIcon } from './icons.js'
+import { ManageReposIcon, SortBarsIcon } from './icons.js'
 import { languageColor, shortLanguageName } from './language-colors.js'
 import type { IcebergTranslate } from './locale.js'
 import type { PreferencesStore } from './preferences.js'
+import { createIcebergRepoApi } from './repo-api.js'
 
 const MAX_LEGEND_CHIPS = 4
 
@@ -50,6 +52,7 @@ export interface IcebergPanelProps {
   readonly contextMenu?: ContextMenuTriggerLike
   readonly snapshots: SnapshotClientStore
   readonly preferences: PreferencesStore
+  readonly locale?: string
   readonly t: IcebergTranslate
 }
 
@@ -122,6 +125,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
     contextMenu,
     snapshots,
     preferences,
+    locale,
     t,
   } = props
 
@@ -144,6 +148,10 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined)
   const [openError, setOpenError] = useState<string | undefined>(undefined)
+  const [manageReposOpen, setManageReposOpen] = useState(false)
+  const [dismissedHintKey, setDismissedHintKey] = useState<string | null>(null)
+
+  const repoApi = useMemo(() => createIcebergRepoApi(sessionId), [sessionId])
 
   const inputRef = useRef<HTMLInputElement>(null)
   const savedExpandedRef = useRef<ReadonlySet<string> | null>(null)
@@ -326,6 +334,13 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
     })
 
   const activeSortLabel = t(sortLabelKey(sortMode))
+  const unlistedDirs = readyData?.unlistedHint ?? []
+  const hintKey = readyData !== undefined && unlistedDirs.length > 0
+    ? `${readyData.root}:${unlistedDirs.join(',')}`
+    : null
+  const showUnlistedHint = hintKey !== null && dismissedHintKey !== hintKey
+  const formattedHintDirs = unlistedDirs.slice(0, 3).join(', ') + (unlistedDirs.length > 3 ? '…' : '')
+  const nestedRepoCount = readyData?.nestedRepoCount ?? 0
 
   return (
     <div
@@ -339,6 +354,21 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
         {readyData !== undefined
           ? <PathLabel path={readyData.root} className="dsh-iceberg-path" data-iceberg-path {...rootTriggerProps} />
           : <span className="dsh-iceberg-path" style={{ color: 'var(--dsw-alias-label-tertiary)' }}>{t('guide.title')}</span>}
+
+        <Tooltip label={t('repos.manage')} side="bottom" delayMs={400}>
+          <button
+            type="button"
+            className="dsh-iceberg-tool"
+            aria-label={t('repos.manage')}
+            disabled={state.phase === 'no-workspace'}
+            data-has-hint={showUnlistedHint || undefined}
+            data-iceberg-manage-repos
+            onClick={() => { setManageReposOpen(true) }}
+          >
+            <ManageReposIcon />
+            {showUnlistedHint ? <span className="dsh-iceberg-tool-dot" aria-hidden="true" /> : null}
+          </button>
+        </Tooltip>
 
         <Menu
           open={sortMenuOpen}
@@ -536,6 +566,34 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
             ) : null}
           </div>
 
+          {showUnlistedHint && (
+            <div className="dsh-iceberg-hint-bar" role="status" data-iceberg-unlisted-hint>
+              <span className="dsh-iceberg-hint-text" title={unlistedDirs.join(', ')}>
+                {t('repos.unlistedHint', { dirs: formattedHintDirs })}
+              </span>
+              <button
+                type="button"
+                className="dsh-iceberg-hint-action"
+                data-iceberg-unlisted-open
+                onClick={() => { setManageReposOpen(true) }}
+              >
+                {t('repos.unlistedAction')}
+              </button>
+              <Tooltip label={t('repos.dismissHint')} side="bottom" delayMs={400}>
+                <button
+                  type="button"
+                  className="dsh-iceberg-tool"
+                  style={{ width: 20, height: 20 }}
+                  aria-label={t('repos.dismissHint')}
+                  data-iceberg-unlisted-dismiss
+                  onClick={() => { setDismissedHintKey(hintKey) }}
+                >
+                  <IconCloseOutlineRegular size={11} />
+                </button>
+              </Tooltip>
+            </div>
+          )}
+
           {filterBarOpen && (
             <div className="dsh-iceberg-search-wrap">
               <div className="dsh-iceberg-search-field">
@@ -676,7 +734,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
             <span>
               {isLoading
                 ? t('loading')
-                : `tokei-napi · ${Math.round(readyData.durationMs)} ms${readyData.incremental ? ` · ${t('footer.incremental')}` : ''}${readyData.truncated ? ` · ${t('footer.truncated')}` : ''}`}
+                : `tokei-napi · ${Math.round(readyData.durationMs)} ms${nestedRepoCount > 0 ? ` · ${t('footer.nestedRepos', { count: formatNumber(nestedRepoCount) })}` : ''}${readyData.incremental ? ` · ${t('footer.incremental')}` : ''}${readyData.truncated ? ` · ${t('footer.truncated')}` : ''}`}
             </span>
             <span>
               {excludedNames.length > 0
@@ -685,6 +743,23 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
             </span>
           </div>
         </>
+      )}
+
+      {manageReposOpen && (
+        <RepositoryConfigDialog
+          api={repoApi}
+          cwd={readyData?.root ?? null}
+          repositories={readyData?.repositories ?? []}
+          truncation={readyData?.repositoriesTruncation ?? null}
+          showBackendChoice={false}
+          showLimitControl
+          locale={locale}
+          onCancel={() => { setManageReposOpen(false) }}
+          onSaved={() => {
+            setManageReposOpen(false)
+            void snapshots.load(sessionId, true)
+          }}
+        />
       )}
     </div>
   )

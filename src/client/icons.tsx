@@ -27,3 +27,18 @@ export function SortBarsIcon({ size = 15, ...rest }: SVGProps<SVGSVGElement> & {
     </svg>
   )
 }
+
+/** 16×16 gear icon matching VCS Panel's Manage Repositories toolbar entry. */
+export function ManageReposIcon({ size = 15, ...rest }: SVGProps<SVGSVGElement> & { readonly size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" {...rest}>
+      <circle cx="8" cy="8" r="2.25" stroke="currentColor" strokeWidth="1.3" />
+      <path
+        d="M8 2.1v1.4M8 12.5v1.4M2.1 8h1.4M12.5 8h1.4M3.83 3.83l.99.99M11.18 11.18l.99.99M12.17 3.83l-.99.99M4.82 11.18l-.99.99"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}

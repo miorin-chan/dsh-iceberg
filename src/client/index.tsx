@@ -5,7 +5,7 @@
  * its guide card (right after native Files), the native Files tab header action button
  * (`sidebar.right.tab.files.actions`), and the `plugins.bundle.config` settings panel.
  */
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -14,7 +14,17 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  Input,
+  SegmentedControl,
+  StateDot,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  provideWorkspaceRepositoryPrimitives,
+  workspaceRepositoriesStyles,
+} from '@miorin/workspace-repositories/react'
 import { sumActiveCode } from '../lib/facets.js'
 import { formatCompactCount } from '../lib/tree.js'
 import { createSnapshotClientStore } from './client-store.js'
@@ -69,14 +79,29 @@ export function apply(ctx: Context): void {
   const t = locale.bind(NS)
 
   ctx.effect(() => {
+    provideWorkspaceRepositoryPrimitives({ Button, Input, SegmentedControl, StateDot, Tooltip })
+    return () => { provideWorkspaceRepositoryPrimitives(null) }
+  }, 'dsh-iceberg: workspace-repositories primitives')
+
+  ctx.effect(() => {
     const doc = globalThis.document
     if (!doc?.head) return () => {}
     const el = doc.createElement('style')
     el.dataset.dshIcebergStyles = ''
-    el.textContent = icebergCss
+    el.textContent = `${icebergCss}\n${workspaceRepositoriesStyles('--dsw')}`
     doc.head.append(el)
     return () => { el.remove() }
   }, 'dsh-iceberg: styles')
+
+  function useActiveLocale(): string | undefined {
+    const read = () => (typeof locale.getLocale === 'function' ? locale.getLocale().active : undefined)
+    const [active, setActive] = useState<string | undefined>(read)
+    useEffect(() => {
+      if (typeof locale.subscribe !== 'function') return undefined
+      return locale.subscribe(() => { setActive(read()) })
+    }, [])
+    return active
+  }
 
   const preferences = createPreferencesStore()
   const snapshots = createSnapshotClientStore()
@@ -94,6 +119,7 @@ export function apply(ctx: Context): void {
 
   function IcebergTabBody(props: TabBodyProps) {
     const info = props.useTabInfo()
+    const activeLocale = useActiveLocale()
     const revealPath = (info.tab.navigation?.params as { readonly path?: string } | undefined)?.path
     const contextMenu = typeof props.useContextMenu === 'function'
       ? (props.useContextMenu() as unknown as ContextMenuTriggerLike)
@@ -109,6 +135,7 @@ export function apply(ctx: Context): void {
         contextMenu={contextMenu}
         snapshots={snapshots}
         preferences={preferences}
+        locale={activeLocale}
         t={t}
       />
     )

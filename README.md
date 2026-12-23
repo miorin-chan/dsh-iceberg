@@ -13,6 +13,10 @@ powered by [`@miorin/tokei-napi`](../../packages/tokei-napi/README.md).
 - Interactive language bar and facet toggles (`Source`, `+Tests`, `+Docs`,
   `+Locks`) recalculate directory totals in memory.
 - Instant path and filename filtering auto-expands matching branches and restores previous expansion on `Esc`.
+- Shares `<workspace>/.dsh/repositories.json` and the **Manage Repositories** dialog
+  with Repo Atelier (supporting both Git and Jujutsu): automatically scans nested repositories ignored
+  by outer `.gitignore` at recursive depth 1 plus configured rules (each respecting its own `.gitignore`,
+  skipping linked worktrees), with a quiet dismissible hint when unlisted depth-2 repositories are detected.
 - Built-in cancellable Rust `tokei` binding (`@miorin/tokei-napi`) with incremental updates after agent file edits.
 
 ## Install and Check

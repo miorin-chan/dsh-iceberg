@@ -1,16 +1,18 @@
 /**
  * Host half of `@miorin/dsh-iceberg` ("Tip of the iceberg").
  *
- * Registers authenticated `/api/iceberg.snapshot` and `/api/iceberg.refresh` routes backed
- * by `@miorin/tokei-napi`, observes `session/event` mutations for incremental refreshes, and
- * cancels in-flight scans when the plugin unloads.
+ * Registers authenticated `/api/iceberg.*` routes backed by `@miorin/tokei-napi`
+ * and `@miorin/workspace-repositories`, observes `session/event` mutations for
+ * incremental refreshes, and cancels in-flight scans when the plugin unloads.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
+import type {} from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type { WorkspaceFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 
-export const inject = ['connection', 'sessions']
+export const inject = ['connection', 'sessions', 'fs']
 
 interface OptionalWorkingDirectoryService {
   get(session: Session): string | undefined
@@ -31,10 +33,31 @@ function resolveSessionCwd(ctx: Context, session: Session): string | undefined {
   return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
 }
 
+function adaptDshFileSystem(fs: Context['fs'] | undefined): WorkspaceFileSystem | undefined {
+  if (fs === undefined) return undefined
+  return {
+    resolve: (path, opts) => fs.resolve(path, opts),
+    processPath: target => fs.processPath(target as Parameters<typeof fs.processPath>[0]),
+    contains: (parent, child) => fs.contains(parent as Parameters<typeof fs.contains>[0], child as Parameters<typeof fs.contains>[1]),
+    stat: (target, signal) => fs.stat(target as Parameters<typeof fs.stat>[0], signal),
+    lstat: (path, opts, signal) => fs.lstat(path, opts, signal),
+    readBytes: (target, signal, maxBytes) => fs.readBytes(target as Parameters<typeof fs.readBytes>[0], signal, maxBytes),
+    listDir: (target, signal) => fs.listDir(target as Parameters<typeof fs.listDir>[0], signal),
+    writeText: (target, content, expected, signal, { mode, workspaceRoot, scope }) => fs.writeText(
+      target as Parameters<typeof fs.writeText>[0],
+      content,
+      expected as Parameters<typeof fs.writeText>[2],
+      signal,
+      { mode, workspaceRoot, sessionId: scope as SessionId | undefined },
+    ),
+  }
+}
+
 export function apply(ctx: Context, config?: unknown): void {
   if (!normalizeConfig(config).enabled) return
 
   const service = createIcebergService({
+    fs: adaptDshFileSystem(ctx.fs),
     sessions: {
       getCwd(sessionId) {
         const session = ctx.sessions.get(sessionId as SessionId)

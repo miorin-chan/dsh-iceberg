@@ -60,6 +60,7 @@ export const icebergCss = `
 }
 
 .dsh-iceberg-page {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -124,6 +125,57 @@ export const icebergCss = `
 .dsh-iceberg-tool:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
+}
+.dsh-iceberg-tool-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+}
+
+.dsh-iceberg-hint-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.dsh-iceberg-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-iceberg-hint-action {
+  flex: none;
+  padding: 2px 7px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .dsh-iceberg-hint-action:hover {
+    background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  }
+}
+.dsh-iceberg-hint-action:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
 }
 
 .dsh-iceberg-summary {
