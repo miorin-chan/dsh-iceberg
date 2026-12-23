@@ -133,6 +133,7 @@ export const icebergCss = `
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
   pointer-events: none;
 }
@@ -233,6 +234,7 @@ export const icebergCss = `
   background: transparent;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
+  corner-shape: round;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -268,6 +270,7 @@ export const icebergCss = `
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l1);
 }
 .dsh-iceberg-bar-seg {
@@ -327,6 +330,7 @@ export const icebergCss = `
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   flex: none;
 }
 .dsh-iceberg-lang-pct {
@@ -476,6 +480,7 @@ export const icebergCss = `
   width: 36px;
   height: 4px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l1);
   overflow: hidden;
   flex: none;
@@ -484,6 +489,7 @@ export const icebergCss = `
   display: block;
   height: 100%;
   border-radius: 999px;
+  corner-shape: round;
 }
 
 .dsh-iceberg-note {
