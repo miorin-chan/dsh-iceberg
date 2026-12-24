@@ -128,7 +128,7 @@ export function apply(ctx: Context): void {
       <IcebergPanel
         sessionId={props.sessionId}
         isFloating={info.panel?.isFloating === true}
-        paneId={info.panel?.id ?? ''}
+        paneId={info.panel?.id}
         revealPath={revealPath}
         bindCommands={commands => info.tab.actions.bindCommands(commands)}
         openResource={(address, options) => info.tab.actions.openResource(address, options)}

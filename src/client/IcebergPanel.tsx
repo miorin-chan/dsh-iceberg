@@ -16,6 +16,7 @@ import {
   classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PaneId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { RepositoryConfigDialog } from '@miorin/workspace-repositories/react'
 import { activeFacetsFromPreferences } from '../lib/facets.js'
 import {
@@ -45,10 +46,10 @@ export interface ContextMenuTriggerLike {
 export interface IcebergPanelProps {
   readonly sessionId: string
   readonly isFloating: boolean
-  readonly paneId: string
+  readonly paneId?: PaneId
   readonly revealPath?: string
   readonly bindCommands?: (commands: { readonly refresh?: () => void }) => () => void
-  readonly openResource: (address: string, options?: { readonly paneId?: string }) => boolean | void
+  readonly openResource: (address: string, options?: { readonly paneId?: PaneId }) => boolean | void
   readonly contextMenu?: ContextMenuTriggerLike
   readonly snapshots: SnapshotClientStore
   readonly preferences: PreferencesStore
@@ -242,7 +243,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
     setOpenError(undefined)
     const abs = joinWorkspacePath(readyData.root, node.path)
     const address = buildSessionFileAddress(sessionId, abs)
-    const ok = openResource(address, isFloating ? undefined : { paneId })
+    const ok = openResource(address, isFloating || !paneId ? undefined : { paneId })
     if (ok === false) {
       setOpenError(t('error.openFailed'))
       return
