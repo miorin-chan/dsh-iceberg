@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Apply the intended 12.5px font size to the path in the panel header, which the host label style used to override.
+
 ## 0.1.0
 
 - Initial release of Tip of the iceberg (`@miorin/dsh-iceberg`), backed by cross-platform `@miorin/tokei-napi` (macOS,

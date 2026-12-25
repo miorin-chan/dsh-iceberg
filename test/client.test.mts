@@ -232,7 +232,10 @@ test('client bundle registers tab, files header action, settings, and disposes c
 
   try {
     mod.apply(ctx)
-    assert.ok(dom.window.document.head.querySelector('style[data-dsh-iceberg-styles]'))
+    const sheet = dom.window.document.head.querySelector('style[data-dsh-iceberg-styles]')
+    assert.ok(sheet)
+    // One class ties with the host path label's own font size, and the host stylesheet loads later.
+    assert.match(sheet.textContent ?? '', /\.dsh-iceberg-header \.dsh-iceberg-path \{[^}]*font-size: 12\.5px;/)
     assert.equal(tabDef?.kind, 'iceberg')
     assert.ok(registeredSlots.has('sidebar.right.pane.tab:dsh-iceberg'))
     assert.ok(registeredSlots.has('sidebar.right.pane.tab.title:dsh-iceberg'))

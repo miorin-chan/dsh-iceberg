@@ -82,7 +82,8 @@ export const icebergCss = `
   padding: 0 8px 0 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
-.dsh-iceberg-path {
+/* The header in the selector outranks the host path label's own font size. */
+.dsh-iceberg-header .dsh-iceberg-path {
   flex: 1 1 auto;
   min-width: 0;
   font-size: 12.5px;
