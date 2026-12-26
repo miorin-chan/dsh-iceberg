@@ -9,6 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 import type { WorkspaceFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 
@@ -77,10 +78,14 @@ export function apply(ctx: Context, config?: unknown): void {
     )
   }), 'dsh-iceberg: incremental mutation tracking')
 
-  for (const route of createIcebergRoutes(service)) {
-    ctx.effect(
-      () => ctx.connection.fetch.register({ ...route }),
-      `dsh-iceberg: ${route.path}`,
-    )
-  }
+  registerFetchRoutes(
+    ctx,
+    createIcebergRoutes(service).map(route => ({
+      path: route.path,
+      methods: route.methods,
+      requestBody: route.requestBody,
+      handle: request => route.fetch(request),
+    })),
+    { description: 'dsh-iceberg: authenticated routes' },
+  )
 }

@@ -1,4 +1,5 @@
 /** Shared browser snapshot cache keyed by session id so tab, chip, and Files button stay in sync. */
+import { fetchBridge, resolveTransportFetch, type TransportFetch } from '@miorin/dsh-http-bridge/client'
 import { REFRESH_ROUTE, SNAPSHOT_ROUTE, type IcebergApiResponse } from '../lib/types.js'
 
 export type SessionSnapshotState =
@@ -9,16 +10,6 @@ export type SessionSnapshotState =
   | { readonly phase: 'error'; readonly code: string; readonly detail?: string }
 
 const IDLE_STATE: SessionSnapshotState = { phase: 'idle' }
-
-type TransportFetch = (input: string, init?: RequestInit) => Promise<Response>
-
-function resolveFetch(injected?: TransportFetch): TransportFetch | undefined {
-  if (injected !== undefined) return injected
-  const host = globalThis as { __DSH_TRANSPORT__?: { fetch?: TransportFetch }; fetch?: TransportFetch }
-  if (typeof host.__DSH_TRANSPORT__?.fetch === 'function') return host.__DSH_TRANSPORT__.fetch
-  if (typeof host.fetch === 'function') return host.fetch.bind(globalThis)
-  return undefined
-}
 
 export interface SnapshotClientStore {
   get(sessionId: string): SessionSnapshotState
@@ -72,8 +63,10 @@ export function createSnapshotClientStore(customFetch?: TransportFetch): Snapsho
         existing.controller.abort()
       }
 
-      const fetchFn = resolveFetch(customFetch)
-      if (fetchFn === undefined) {
+      let fetchFn: TransportFetch
+      try {
+        fetchFn = resolveTransportFetch(customFetch)
+      } catch {
         setState(sessionId, { phase: 'error', code: 'scan-failed', detail: 'Fetch transport unavailable' })
         return
       }
@@ -91,10 +84,11 @@ export function createSnapshotClientStore(customFetch?: TransportFetch): Snapsho
 
       const url = `${force ? REFRESH_ROUTE : SNAPSHOT_ROUTE}?sessionId=${encodeURIComponent(sessionId)}`
       try {
-        const res = await fetchFn(url, {
+        const res = await fetchBridge(url, {
           method: force ? 'POST' : 'GET',
           signal: controller.signal,
           headers: { Accept: 'application/json' },
+          fetch: fetchFn,
         })
         const json: unknown = await res.json().catch(() => undefined)
         if (controller.signal.aborted || inFlight.get(sessionId)?.controller !== controller) return

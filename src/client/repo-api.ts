@@ -1,5 +1,6 @@
 /** Browser transport adapter implementing `@miorin/workspace-repositories` `RepositoryConfigApi`. */
 
+import { fetchBridge, resolveTransportFetch, type TransportFetch } from '@miorin/dsh-http-bridge/client'
 import type {
   RepositoriesConfigDescription,
   RepositoryPreviewAnswer,
@@ -9,18 +10,20 @@ import type {
 import type { RepositoryConfigApi } from '@miorin/workspace-repositories/react'
 import { REPO_CONFIG_ROUTE, REPO_PREVIEW_ROUTE, REPO_SCAN_ROUTE } from '../lib/types.js'
 
-type TransportFetch = (input: string, init?: RequestInit) => Promise<Response>
-
-function resolveFetch(customFetch?: TransportFetch): TransportFetch {
-  if (customFetch !== undefined) return customFetch
-  const host = globalThis as { __DSH_TRANSPORT__?: { fetch?: TransportFetch }; fetch?: TransportFetch }
-  if (typeof host.__DSH_TRANSPORT__?.fetch === 'function') return host.__DSH_TRANSPORT__.fetch
-  if (typeof host.fetch === 'function') return host.fetch.bind(globalThis)
-  throw Object.assign(new Error('Fetch transport unavailable'), { code: 'network' })
-}
-
 async function requestJson<T>(url: string, init: RequestInit, customFetch?: TransportFetch): Promise<T> {
-  const res = await resolveFetch(customFetch)(url, { credentials: 'same-origin', cache: 'no-store', ...init })
+  let send: TransportFetch
+  try {
+    send = resolveTransportFetch(customFetch)
+  } catch {
+    throw Object.assign(new Error('Fetch transport unavailable'), { code: 'network' })
+  }
+  const res = await fetchBridge(url, {
+    method: init.method,
+    headers: init.headers,
+    body: init.body,
+    signal: init.signal ?? undefined,
+    fetch: send,
+  })
   let body: unknown = null
   try { body = await res.json() } catch { body = null }
   if (!res.ok) {
