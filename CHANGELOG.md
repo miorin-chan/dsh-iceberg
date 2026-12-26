@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
+- Support the DSH 0.4.0 release line; DSH 0.3.0 stays on 0.1.0.
 - Remove needless scrollbars from the repository dialog, collapse its discovered-repository list
   when the header is closed, and restore its button layout.
 - Apply the intended 12.5px font size to the path in the panel header, which the host label style used to override.
