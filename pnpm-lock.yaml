@@ -54,6 +54,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: 0.4.0-alpha.1
         version: 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)(@deepseek-ai/dsh-llm@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)))
+      '@miorin/dsh-client-preferences':
+        specifier: 0.1.0
+        version: 0.1.0
       '@miorin/dsh-http-bridge':
         specifier: 0.1.0
         version: 0.1.0
@@ -859,6 +862,10 @@ packages:
   '@js-temporal/polyfill@0.5.1':
     resolution: {integrity: sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==}
     engines: {node: '>=12'}
+
+  '@miorin/dsh-client-preferences@0.1.0':
+    resolution: {integrity: sha512-pvtLdXMoSD4gyFZYK7k2eaAOOK4JMvdg8mNxsjU303Q88z7Pi5dFUuqxFh+CU3t5IGZWEm+p0kIL6+eWWyGbOw==}
+    engines: {node: ^22.18.0 || >=24.11.0}
 
   '@miorin/dsh-http-bridge@0.1.0':
     resolution: {integrity: sha512-02V5r4sP9oNd2WmQR5/uyxKd7ELdz9Uxl+L5OWKJ/TNdgC2UanCP/M84tb4YtSypHdslyPAENYVCMyljLRbv0g==}
@@ -1964,6 +1971,8 @@ snapshots:
   '@js-temporal/polyfill@0.5.1':
     dependencies:
       jsbi: 4.3.2
+
+  '@miorin/dsh-client-preferences@0.1.0': {}
 
   '@miorin/dsh-http-bridge@0.1.0': {}
 
