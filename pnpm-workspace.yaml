@@ -2,6 +2,7 @@
 allowBuilds:
   'esbuild@0.28.2': false
 minimumReleaseAgeExclude:
+  - '@miorin/dsh-plugin-test-kit@0.1.1'
   - '@miorin/dsh-plugin-knobs-ui@0.1.2 || 0.1.3'
   - '@miorin/tokei-napi@0.1.0'
   - '@miorin/workspace-repositories@0.1.1'
