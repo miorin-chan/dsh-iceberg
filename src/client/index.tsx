@@ -25,6 +25,7 @@ import {
   provideWorkspaceRepositoryPrimitives,
   workspaceRepositoriesStyles,
 } from '@miorin/workspace-repositories/react'
+import { mountPluginStyle } from '@miorin/dsh-client-micro-ui/style'
 import { sumActiveCode } from '../lib/facets.js'
 import { formatCompactCount } from '../lib/tree.js'
 import { createSnapshotClientStore } from './client-store.js'
@@ -85,12 +86,11 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => {
     const doc = globalThis.document
-    if (!doc?.head) return () => {}
-    const el = doc.createElement('style')
-    el.dataset.dshIcebergStyles = ''
-    el.textContent = `${icebergCss}\n${workspaceRepositoriesStyles('--dsw')}`
-    doc.head.append(el)
-    return () => { el.remove() }
+    return mountPluginStyle(
+      'dsh-iceberg',
+      `${icebergCss}\n${workspaceRepositoriesStyles('--dsw')}`,
+      { doc, attributes: { 'data-dsh-iceberg-styles': '' } },
+    )
   }, 'dsh-iceberg: styles')
 
   function useActiveLocale(): string | undefined {
