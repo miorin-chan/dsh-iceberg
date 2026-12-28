@@ -46,6 +46,11 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
+    "build": {
+      "bundledLib": [
+        "workspace-repositories.ts"
+      ]
+    },
     "client": {
       "platform": "web",
       "immediately": true,
