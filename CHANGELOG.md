@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 — 2026-12-28
+
+- Use the shared libraries for local display preferences and repository requests.
+- Minify the client bundle to reduce the amount of code each page parses.
+
 ## 0.1.1
 
 - Support the DSH 0.4.0 release line; DSH 0.3.0 stays on 0.1.0.
