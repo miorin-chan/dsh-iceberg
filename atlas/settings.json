@@ -3,9 +3,26 @@
   "owner": "@miorin/dsh-iceberg",
   "items": [
     {
-      "id": "detail",
-      "control": "detail",
-      "group": "@miorin/dsh-atlas-profile#read",
+      "id": "enabled",
+      "control": "switch",
+      "group": "@miorin/dsh-atlas-profile#workspace",
+      "surface": [
+        "right"
+      ],
+      "keywords": {
+        "en": [
+          "tokei",
+          "lines of code",
+          "loc",
+          "languages"
+        ],
+        "zh": [
+          "代码量",
+          "行数统计",
+          "语言占比",
+          "tokei"
+        ]
+      },
       "title": {
         "de": "Spitze des Eisbergs",
         "en": "Tip of the iceberg",
@@ -15,7 +32,41 @@
         "pt": "Ponta do iceberg",
         "ru": "Верхушка айсберга",
         "zh": "冰山一角"
-      }
+      },
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "de": "Ein",
+            "en": "On",
+            "es": "Activado",
+            "fr": "Activé",
+            "ja": "オン",
+            "pt": "Ativado",
+            "ru": "Вкл.",
+            "zh": "开启"
+          },
+          "target": {
+            "enabled": true
+          }
+        },
+        {
+          "id": "off",
+          "label": {
+            "de": "Aus",
+            "en": "Off",
+            "es": "Desactivado",
+            "fr": "Désactivé",
+            "ja": "オフ",
+            "pt": "Desativado",
+            "ru": "Выкл.",
+            "zh": "关闭"
+          },
+          "target": {
+            "enabled": false
+          }
+        }
+      ]
     }
   ]
 }
