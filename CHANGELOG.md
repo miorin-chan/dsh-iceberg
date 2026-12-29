@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 — 2026-12-29
+
+- Expose switch control in atlas settings.
+- Mount styles via shared mountPluginStyle with data-plugin attribution.
+- Adopt declarative plugin build template.
+- Drop per-repo corner-shape test covered by check-client.
+- Upgrade `@miorin/tokei-napi` dependency to `^0.1.1`.
+
 ## 0.1.2 — 2026-12-28
 
 - Use the shared libraries for local display preferences and repository requests.
