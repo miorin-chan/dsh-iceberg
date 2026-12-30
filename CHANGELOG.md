@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 — 2026-12-30
+
+- Refresh file counts after successful native and PTC writes, including new files and changes missing
+  from the turn summary.
+- Preserve creation permissions and check file versions when writing repository settings.
+
 ## 0.1.3 — 2026-12-29
 
 - Expose switch control in atlas settings.
