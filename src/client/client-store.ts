@@ -1,29 +1,38 @@
 /** Shared browser snapshot cache keyed by session id so tab, chip, and Files button stay in sync. */
-import { fetchBridge, resolveTransportFetch, type TransportFetch } from '@miorin/dsh-http-bridge/client'
+import { fetchBridge, type TransportFetch } from '@miorin/dsh-http-bridge/client'
 import { REFRESH_ROUTE, SNAPSHOT_ROUTE, type IcebergApiResponse } from '../lib/types.js'
+
+type Snapshot = Extract<IcebergApiResponse, { ok: true; status: 'ready' }>
+type ScanError = Extract<IcebergApiResponse, { ok: false }>['error']
 
 export type SessionSnapshotState =
   | { readonly phase: 'idle' }
-  | { readonly phase: 'loading'; readonly previous?: Extract<IcebergApiResponse, { ok: true; status: 'ready' }> }
-  | { readonly phase: 'ready'; readonly data: Extract<IcebergApiResponse, { ok: true; status: 'ready' }> }
+  | { readonly phase: 'loading'; readonly data?: Snapshot }
+  | { readonly phase: 'ready'; readonly data: Snapshot }
   | { readonly phase: 'no-workspace' }
-  | { readonly phase: 'error'; readonly code: string; readonly detail?: string }
+  | { readonly phase: 'error'; readonly code: ScanError; readonly detail?: string; readonly data?: Snapshot }
 
 const IDLE_STATE: SessionSnapshotState = { phase: 'idle' }
 
 export interface SnapshotClientStore {
-  get(sessionId: string): SessionSnapshotState
+  get(sessionId: string, cwd: string | undefined): SessionSnapshotState
   subscribe(sessionId: string, listener: () => void): () => void
-  load(sessionId: string, force?: boolean): Promise<void>
+  load(sessionId: string, cwd: string | undefined, force?: boolean): Promise<void>
   dispose(): void
 }
 
 function isApiResponse(value: unknown): value is IcebergApiResponse {
-  return value !== null && typeof value === 'object' && 'ok' in value && typeof (value as { ok: unknown }).ok === 'boolean'
+  if (value === null || typeof value !== 'object' || !('ok' in value)) return false
+  if (value.ok === false) return 'error' in value && typeof value.error === 'string'
+  if (value.ok !== true || !('status' in value)) return false
+  return value.status === 'no-workspace' || (value.status === 'ready'
+    && 'root' in value && typeof value.root === 'string'
+    && 'files' in value && Array.isArray(value.files)
+    && 'scannedAt' in value && Number.isFinite(value.scannedAt))
 }
 
 export function createSnapshotClientStore(customFetch?: TransportFetch): SnapshotClientStore {
-  const states = new Map<string, SessionSnapshotState>()
+  const states = new Map<string, { cwd: string | undefined; state: SessionSnapshotState }>()
   const listeners = new Map<string, Set<() => void>>()
   const inFlight = new Map<string, { readonly controller: AbortController; readonly force: boolean }>()
 
@@ -33,15 +42,13 @@ export function createSnapshotClientStore(customFetch?: TransportFetch): Snapsho
     for (const listener of set) listener()
   }
 
-  const setState = (sessionId: string, next: SessionSnapshotState) => {
-    states.set(sessionId, next)
-    notify(sessionId)
+  const get = (sessionId: string, cwd: string | undefined) => {
+    const entry = states.get(sessionId)
+    return entry && entry.cwd === cwd ? entry.state : IDLE_STATE
   }
 
   return {
-    get(sessionId) {
-      return states.get(sessionId) ?? IDLE_STATE
-    },
+    get,
 
     subscribe(sessionId, listener) {
       let set = listeners.get(sessionId)
@@ -56,31 +63,27 @@ export function createSnapshotClientStore(customFetch?: TransportFetch): Snapsho
       }
     },
 
-    async load(sessionId, force = false) {
+    async load(sessionId, cwd, force = false) {
       const existing = inFlight.get(sessionId)
-      if (existing !== undefined && (!force || existing.force)) return
-      if (existing !== undefined && force) {
+      if (existing !== undefined) {
+        if (states.get(sessionId)?.cwd === cwd && (!force || existing.force)) return
         existing.controller.abort()
       }
 
-      let fetchFn: TransportFetch
-      try {
-        fetchFn = resolveTransportFetch(customFetch)
-      } catch {
-        setState(sessionId, { phase: 'error', code: 'scan-failed', detail: 'Fetch transport unavailable' })
-        return
+      const current = get(sessionId, cwd)
+      const data = 'data' in current ? current.data : undefined
+      const setState = (state: SessionSnapshotState) => {
+        states.set(sessionId, { cwd, state })
+        notify(sessionId)
       }
-
-      const prevState = states.get(sessionId)
-      const previous = prevState?.phase === 'ready'
-        ? prevState.data
-        : prevState?.phase === 'loading'
-          ? prevState.previous
-          : undefined
+      const fail = (code: ScanError, detail?: string) => {
+        const keep = force && code !== 'unknown-session' && code !== 'missing-session'
+        setState({ phase: 'error', code, detail, data: keep ? data : undefined })
+      }
 
       const controller = new AbortController()
       inFlight.set(sessionId, { controller, force })
-      setState(sessionId, { phase: 'loading', ...(previous !== undefined ? { previous } : {}) })
+      setState({ phase: 'loading', data })
 
       const url = `${force ? REFRESH_ROUTE : SNAPSHOT_ROUTE}?sessionId=${encodeURIComponent(sessionId)}`
       try {
@@ -88,31 +91,27 @@ export function createSnapshotClientStore(customFetch?: TransportFetch): Snapsho
           method: force ? 'POST' : 'GET',
           signal: controller.signal,
           headers: { Accept: 'application/json' },
-          fetch: fetchFn,
+          fetch: customFetch,
         })
         const json: unknown = await res.json().catch(() => undefined)
         if (controller.signal.aborted || inFlight.get(sessionId)?.controller !== controller) return
 
-        if (!isApiResponse(json)) {
-          setState(sessionId, { phase: 'error', code: 'scan-failed', detail: `HTTP ${res.status}` })
+        if (!isApiResponse(json) || (!res.ok && json.ok)) {
+          fail('scan-failed', `HTTP ${res.status}`)
           return
         }
         if (!json.ok) {
-          setState(sessionId, { phase: 'error', code: json.error, detail: json.detail })
+          fail(json.error, json.detail)
           return
         }
         if (json.status === 'no-workspace') {
-          setState(sessionId, { phase: 'no-workspace' })
+          setState({ phase: 'no-workspace' })
           return
         }
-        setState(sessionId, { phase: 'ready', data: json })
+        setState({ phase: 'ready', data: json })
       } catch (error) {
         if (controller.signal.aborted || inFlight.get(sessionId)?.controller !== controller) return
-        setState(sessionId, {
-          phase: 'error',
-          code: 'scan-failed',
-          detail: error instanceof Error ? error.message : String(error),
-        })
+        fail('scan-failed', error instanceof Error ? error.message : String(error))
       } finally {
         if (inFlight.get(sessionId)?.controller === controller) {
           inFlight.delete(sessionId)

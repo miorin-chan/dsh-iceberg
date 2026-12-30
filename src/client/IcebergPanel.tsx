@@ -45,6 +45,7 @@ export interface ContextMenuTriggerLike {
 
 export interface IcebergPanelProps {
   readonly sessionId: string
+  readonly cwd: string | undefined
   readonly isFloating: boolean
   readonly paneId?: PaneId
   readonly revealPath?: string
@@ -118,6 +119,7 @@ function sortLabelKey(mode: SortMode): 'sort.mixed' | 'sort.dirsFirst' | 'sort.n
 export function IcebergPanel(props: IcebergPanelProps): ReactNode {
   const {
     sessionId,
+    cwd,
     isFloating,
     paneId,
     revealPath,
@@ -134,7 +136,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
     (listener: () => void) => snapshots.subscribe(sessionId, listener),
     [snapshots, sessionId],
   )
-  const getSnapshot = useCallback(() => snapshots.get(sessionId), [snapshots, sessionId])
+  const getSnapshot = useCallback(() => snapshots.get(sessionId, cwd), [snapshots, sessionId, cwd])
   const state = useSyncExternalStore(subscribeSnapshot, getSnapshot)
 
   const initialPrefs = useMemo(() => preferences.getSnapshot(), [preferences])
@@ -159,21 +161,13 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
   const lastRevealRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
-    void snapshots.load(sessionId, false)
-  }, [snapshots, sessionId])
+    void snapshots.load(sessionId, cwd)
+  }, [snapshots, sessionId, cwd])
 
-  useEffect(() => {
-    if (bindCommands === undefined) return undefined
-    return bindCommands({
-      refresh: () => { void snapshots.load(sessionId, true) },
-    })
-  }, [bindCommands, snapshots, sessionId])
+  const refresh = useCallback(() => { void snapshots.load(sessionId, cwd, true) }, [snapshots, sessionId, cwd])
+  useEffect(() => bindCommands?.({ refresh }), [bindCommands, refresh])
 
-  const readyData = state.phase === 'ready'
-    ? state.data
-    : state.phase === 'loading'
-      ? state.previous
-      : undefined
+  const readyData = 'data' in state ? state.data : undefined
   const isLoading = state.phase === 'loading'
 
   const activeFacets = useMemo<ReadonlySet<FacetId>>(
@@ -411,7 +405,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
             aria-label={t('refresh')}
             disabled={isLoading || state.phase === 'no-workspace'}
             data-iceberg-refresh
-            onClick={() => { void snapshots.load(sessionId, true) }}
+            onClick={refresh}
           >
             <IconRefreshOutlineRegular />
           </button>
@@ -439,15 +433,18 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
         </div>
       )}
 
-      {/* Error state without cached data */}
-      {state.phase === 'error' && readyData === undefined && (
-        <div className="dsh-iceberg-note" data-iceberg-state="error" role="alert">
-          <span className="dsh-iceberg-error">
-            {state.code === 'native-unavailable'
-              ? t('error.nativeUnavailable')
-              : t('error.scanFailed', { detail: state.detail ?? state.code })}
+      {state.phase === 'error' && (
+        <div className={readyData ? 'dsh-iceberg-hint-bar' : 'dsh-iceberg-note'} data-iceberg-state="error" role="alert">
+          <span className="dsh-iceberg-error" title={state.detail}>
+            {readyData
+              ? t('error.refreshFailed', {
+                time: new Date(readyData.scannedAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'medium' }),
+              })
+              : state.code === 'native-unavailable'
+                ? t('error.nativeUnavailable')
+                : t('error.scanFailed', { detail: state.detail ?? state.code })}
           </span>
-          <Button variant="outline" size="sm" data-iceberg-retry onClick={() => { void snapshots.load(sessionId, true) }}>
+          <Button variant="outline" size="sm" data-iceberg-retry onClick={refresh}>
             {t('retry')}
           </Button>
         </div>
@@ -757,11 +754,10 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
           onCancel={() => { setManageReposOpen(false) }}
           onSaved={() => {
             setManageReposOpen(false)
-            void snapshots.load(sessionId, true)
+            refresh()
           }}
         />
       )}
     </div>
   )
 }
-

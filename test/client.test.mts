@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import {
+  assertEightLocaleParity,
   createTestContext,
   installDomEnvironment,
   loadClientBundle,
@@ -16,14 +17,7 @@ function flush(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 20))
 }
 
-test('client bundle registers tab, files header action, settings, and disposes cleanly', async () => {
-  const dom = installDomEnvironment({
-    url: 'http://127.0.0.1/',
-    html: '<!doctype html><html><body></body></html>',
-    fromUrl: import.meta.url,
-  })
-  const prevFetch = globalThis.fetch
-
+function loadBundle() {
   let reactRef: typeof import('react')
   const loaded = loadClientBundle<ClientBundle>(new URL('../client.js', import.meta.url), {
     expectedId: '@miorin/dsh-iceberg',
@@ -55,7 +49,136 @@ test('client bundle registers tab, files header action, settings, and disposes c
     },
   })
   reactRef = loaded.react as typeof import('react')
-  const React = reactRef
+  return loaded
+}
+
+function workspaceProps(cwd: string) {
+  return {
+    sessionId: 's1',
+    useProjection: (key: string) => key === 'workingDirectory' ? cwd : undefined,
+    useSession: (select: (state: { cwd: string }) => unknown) => select({ cwd: '/original' }),
+  }
+}
+
+async function mountStats(t: TestContext, initial: Response) {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const prevFetch = globalThis.fetch
+  const loaded = loadBundle()
+  const roots = loaded.createRootManager()
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: { sidebarRightTabs: { register: () => () => {} }, sidebarRight: {} },
+  })
+  t.after(async () => {
+    await roots.unmountAllAsync()
+    ctx.disposeSync()
+    globalThis.fetch = prevFetch
+    dom.restore()
+  })
+  loaded.plugin.apply(ctx)
+  globalThis.fetch = async () => initial
+  const entry = ctx.slots.entriesOfSlot('sidebar.right.pane.tab')[0]
+  const title = ctx.slots.entriesOfSlot('sidebar.right.pane.tab.title')[0]
+  const panel = (cwd: string) => loaded.react.createElement(loaded.react.Fragment, null,
+    loaded.react.createElement(title.component, workspaceProps(cwd)),
+    loaded.react.createElement(entry.component, {
+      ...workspaceProps(cwd),
+      useTabInfo: () => ({ tab: { actions: { bindCommands: () => () => {} } } }),
+    }),
+  )
+  const mounted = await roots.mountAsync(panel('/repo'))
+  const el = mounted.container
+  return {
+    el,
+    act: roots.act,
+    switchTo: (cwd: string) => roots.act(async () => { mounted.root.render(panel(cwd)) }),
+    click: (action: 'refresh' | 'retry') => roots.act(async () => {
+      const button = el.querySelector<HTMLButtonElement>(`[data-iceberg-${action}]`)
+      assert.ok(button && !button.disabled)
+      button.click()
+    }),
+  }
+}
+
+const scannedAt = Date.UTC(2025, 1, 14, 10, 23, 46)
+function stats(root: string, code: number) {
+  return Response.json({
+    ok: true, status: 'ready', root, scannedAt, durationMs: 1, truncated: false, incremental: false, skippedUnrecognized: 0,
+    files: [{ path: 'main.ts', language: 'TypeScript', code, comments: 0, blanks: 0, blobs: [], mtimeMs: 1, sizeBytes: 1 }],
+  })
+}
+
+test('failed manual refresh keeps the last scan and time through retries, then replaces them on success', async t => {
+  const { el, click, act } = await mountStats(t, stats('/repo', 42))
+  const row = el.querySelector('[data-iceberg-row="main.ts"]')
+  assert.ok(row)
+  const time = new Date(scannedAt).toLocaleString('zh', { dateStyle: 'short', timeStyle: 'medium' })
+  const checkPrevious = () => {
+    assert.ok(el.querySelector('[data-iceberg-total-code="42"]'))
+    assert.equal(el.querySelector('.dsh-iceberg-tab-count')?.textContent, '42')
+    assert.ok(el.contains(row))
+    const alert = el.querySelector('[role="alert"]')?.textContent ?? ''
+    assert.match(alert, /刷新失败/)
+    assert.ok(alert.includes(time))
+  }
+  globalThis.fetch = async () => Response.json({ ok: false, error: 'scan-failed', detail: 'busy' }, { status: 500 })
+  await click('refresh')
+  checkPrevious()
+  globalThis.fetch = async () => new Response('{', { status: 502 })
+  await click('retry')
+  checkPrevious()
+  globalThis.fetch = async () => Response.json({ ok: true, status: 'ready' })
+  await click('retry')
+  checkPrevious()
+  Reflect.deleteProperty(globalThis, 'fetch')
+  await click('retry')
+  checkPrevious()
+  const request = Promise.withResolvers<Response>()
+  let method: string | undefined
+  globalThis.fetch = async (_, init) => {
+    method = init?.method
+    return request.promise
+  }
+  await click('retry')
+  assert.equal(method, 'POST')
+  assert.ok(el.contains(row))
+  assert.ok(el.querySelector('[data-iceberg-refresh]:disabled'))
+  await act(async () => { request.resolve(stats('/repo', 83)) })
+  assert.ok(el.querySelector('[data-iceberg-total-code="83"]'))
+  assert.ok(!el.querySelector('[role="alert"]'))
+})
+
+test('switching directories within a session drops old counts and ignores a late refresh', async t => {
+  const { el, click, switchTo, act } = await mountStats(t, stats('/repo', 42))
+  const old = Promise.withResolvers<Response>()
+  globalThis.fetch = async () => old.promise
+  await click('refresh')
+  globalThis.fetch = async () => { throw new Error('offline') }
+  await switchTo('/other')
+  assert.ok(!el.querySelector('[data-iceberg-tree]'))
+  assert.ok(!el.querySelector('.dsh-iceberg-tab-count'))
+  assert.match(el.querySelector('[role="alert"]')?.textContent ?? '', /offline/)
+  assert.doesNotMatch(el.textContent ?? '', /刷新失败/)
+  globalThis.fetch = async () => stats('/other', 71)
+  await click('retry')
+  await act(async () => { old.resolve(stats('/repo', 99)) })
+  assert.ok(el.querySelector('[data-iceberg-total-code="71"]'))
+  globalThis.fetch = async () => Response.json({ ok: true, status: 'no-workspace' })
+  await click('refresh')
+  assert.ok(el.querySelector('[data-iceberg-state="no-workspace"]'))
+  assert.ok(!el.querySelector('[data-iceberg-tree]'))
+  assert.ok(!el.querySelector('.dsh-iceberg-tab-count'))
+})
+
+test('client bundle registers tab, files header action, settings, and disposes cleanly', async () => {
+  const dom = installDomEnvironment({
+    url: 'http://127.0.0.1/',
+    html: '<!doctype html><html><body></body></html>',
+    fromUrl: import.meta.url,
+  })
+  const prevFetch = globalThis.fetch
+  const loaded = loadBundle()
+  const React = loaded.react as typeof import('react')
   const mod = loaded.plugin
   const roots = loaded.createRootManager()
 
@@ -137,6 +260,7 @@ test('client bundle registers tab, files header action, settings, and disposes c
 
   try {
     mod.apply(ctx)
+    assertEightLocaleParity(ctx.locale.getNamespace('iceberg'))
     const sheet = dom.document.head.querySelector('style[data-dsh-iceberg-styles]')
     assert.ok(sheet)
     // One class ties with the host path label's own font size, and the host stylesheet loads later.
@@ -155,7 +279,7 @@ test('client bundle registers tab, files header action, settings, and disposes c
     // Render Files header action button and confirm click opens Iceberg tab.
     const mounted = await roots.mountSlotAsync(filesActionEntry, {
       locale: ctx.locale,
-      ownerProps: { sessionId: 's1', absolutePath: '/repo/src' },
+      ownerProps: { ...workspaceProps('/repo'), absolutePath: '/repo/src' },
     })
     const { container } = mounted
     const actionBtn = container.querySelector('[data-iceberg-files-action]') as HTMLButtonElement
@@ -167,7 +291,7 @@ test('client bundle registers tab, files header action, settings, and disposes c
     const panelMounted = await roots.mountSlotAsync(panelEntry, {
       locale: ctx.locale,
       ownerProps: {
-        sessionId: 's1',
+        ...workspaceProps('/repo'),
         useTabInfo: () => ({
           panel: { id: 'p1', isFloating: false },
           tab: {

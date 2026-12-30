@@ -18,6 +18,8 @@ powered by [`@miorin/tokei-napi`](../../packages/tokei-napi/README.md).
   by outer `.gitignore` at recursive depth 1 plus configured rules (each respecting its own `.gitignore`,
   skipping linked worktrees), with a quiet dismissible hint when unlisted depth-2 repositories are detected.
 - Built-in cancellable Rust `tokei` binding (`@miorin/tokei-napi`) with incremental updates after agent file edits.
+- If a manual refresh fails, you can still browse the last successful scan for this workspace, see when it ran,
+  and select **Retry** to scan again.
 
 ## Install and Check
 

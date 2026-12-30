@@ -7,13 +7,14 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
+import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime, SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   Button,
   Input,
@@ -107,18 +108,26 @@ export function apply(ctx: Context): void {
   const snapshots = createSnapshotClientStore()
   ctx.effect(() => () => { snapshots.dispose() }, 'dsh-iceberg: snapshot store')
 
-  function useActiveCodeTotal(sessionId: string) {
+  function useWorkspaceDirectory(props: SessionStandardProps) {
+    const cwd = props.useSession((session: SessionSnapshot) => session.cwd)
+    return props.useProjection('workingDirectory') ?? cwd
+  }
+
+  function useActiveCodeTotal(props: SessionStandardProps) {
+    const { sessionId } = props
+    const cwd = useWorkspaceDirectory(props)
     const state = useSyncExternalStore(
-      listener => (sessionId ? snapshots.subscribe(sessionId, listener) : () => {}),
-      () => (sessionId ? snapshots.get(sessionId) : { phase: 'idle' as const }),
+      listener => snapshots.subscribe(sessionId, listener),
+      () => snapshots.get(sessionId, cwd),
     )
     const prefs = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
-    const codeTotal = state.phase === 'ready' ? sumActiveCode(state.data.files, prefs) : undefined
+    const codeTotal = 'data' in state && state.data ? sumActiveCode(state.data.files, prefs) : undefined
     return { prefs, codeTotal }
   }
 
   function IcebergTabBody(props: TabBodyProps) {
     const info = props.useTabInfo()
+    const cwd = useWorkspaceDirectory(props)
     const activeLocale = useActiveLocale()
     const revealPath = (info.tab.navigation?.params as { readonly path?: string } | undefined)?.path
     const contextMenu = typeof props.useContextMenu === 'function'
@@ -126,7 +135,9 @@ export function apply(ctx: Context): void {
       : undefined
     return (
       <IcebergPanel
+        key={JSON.stringify([props.sessionId, cwd])}
         sessionId={props.sessionId}
+        cwd={cwd}
         isFloating={info.panel?.isFloating === true}
         paneId={info.panel?.id}
         revealPath={revealPath}
@@ -141,8 +152,8 @@ export function apply(ctx: Context): void {
     )
   }
 
-  function IcebergTabTitle(props?: TabTitleProps) {
-    const { codeTotal } = useActiveCodeTotal(props?.sessionId ?? '')
+  function IcebergTabTitle(props: TabTitleProps) {
+    const { codeTotal } = useActiveCodeTotal(props)
     const compact = codeTotal !== undefined ? formatCompactCount(codeTotal) : undefined
     return (
       <span className="dsh-iceberg-tab-title" data-has-count={compact !== undefined || undefined}>
@@ -154,7 +165,7 @@ export function apply(ctx: Context): void {
   }
 
   function FilesHeaderAction(props: FilesActionProps) {
-    const { prefs, codeTotal } = useActiveCodeTotal(props.sessionId ?? '')
+    const { prefs, codeTotal } = useActiveCodeTotal(props)
 
     if (!prefs.showFilesHeaderAction) return null
     const tooltip = codeTotal !== undefined
