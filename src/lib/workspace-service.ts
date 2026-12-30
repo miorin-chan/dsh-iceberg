@@ -6,6 +6,9 @@
  */
 import { createRequire } from 'node:module'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
+import type { WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes/types'
 import type { ParsedFileBatch, WorkspaceScanResult } from '@miorin/tokei-napi'
 import type { FileCodeStat, IcebergApiResponse, IcebergDiscoveredRepo } from './types.js'
 import {
@@ -138,16 +141,27 @@ function toPosixRel(from: string, to: string): string | null {
   return rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel.split(sep).join('/')
 }
 
-function extractMutationPath(rawArgs: unknown, cwd: string): string | null {
-  if (typeof rawArgs !== 'string' || rawArgs.length > 131_072) return null
-  try {
-    const parsed: unknown = JSON.parse(rawArgs)
-    const value = parsed !== null && typeof parsed === 'object' ? (parsed as { path?: unknown }).path : undefined
-    if (typeof value !== 'string' || value === '' || value.includes('\0')) return null
-    return toPosixRel(cwd, isAbsolute(value) ? value : resolve(cwd, value))
-  } catch {
-    return null
+interface Mutation {
+  readonly cwd: string
+  /** A patch or an unresolvable target requires a full scan on success. */
+  readonly relPath: string | null
+}
+
+function parseMutation(cwd: string, name: string, args: unknown): Mutation | undefined {
+  if (!MUTATION_TOOLS.has(name)) return undefined
+  const broad = { cwd, relPath: null }
+  if (name === 'apply_patch') return broad
+  // Native calls log raw JSON. PTC settlements already contain parsed arguments.
+  if (typeof args === 'string') {
+    if (args.length > 131_072) return broad
+    try { args = JSON.parse(args) } catch { return broad }
   }
+  if (args === null || typeof args !== 'object') return broad
+  if (name === 'str_replace_editor' && 'command' in args && args.command === 'view') return undefined
+  const path = 'file_path' in args ? args.file_path : 'path' in args ? args.path : undefined
+  if (typeof path !== 'string' || path === '' || path.includes('\0')) return broad
+  const relPath = toPosixRel(cwd, resolve(cwd, path))
+  return relPath === null ? undefined : { cwd, relPath }
 }
 
 function isAbortError(error: unknown): boolean {
@@ -196,7 +210,7 @@ export interface IcebergService {
   repositoryPreview(sessionId: string | null, kind: string | null, path: string | null, signal?: AbortSignal): Promise<RepoRouteAnswer<RepositoryPreviewAnswer>>
   repositoryScan(sessionId: string | null, signal?: AbortSignal): Promise<RepoRouteAnswer<UnlistedScanResult>>
   saveRepositoryConfig(sessionId: string | null, body: SaveRepositoriesBody, signal?: AbortSignal): Promise<RepoRouteAnswer<RepositoriesConfigDescription>>
-  observeEvent(cwd: string | undefined, event: { readonly type?: string; readonly data?: Record<string, unknown> }): void
+  observeEvent(cwd: string | undefined, event: SessionEvent, summary?: WorkspaceChangesSummary): void
   dispose(): void
 }
 
@@ -206,8 +220,22 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
   const fs = options.fs ?? createNodeFileSystem()
   const cache = new Map<string, WorkspaceCacheEntry>()
   const inFlight = new Map<string, { readonly controller: AbortController; readonly promise: Promise<WorkspaceCacheEntry> }>()
-  const pendingCallPaths = new Map<string, { readonly cwd: string; readonly relPath: string }>()
+  const pendingMutations = new Map<SessionEvent<'tool/call'>['data']['callId'], Mutation>()
   let disposed = false
+
+  function markDirty(change: Mutation | undefined): void {
+    if (change === undefined) return
+    const entry = cache.get(cacheKey(change.cwd))
+    if (entry === undefined) return
+    const { relPath } = change
+    // Newly seen paths must go through directory discovery and its ignore rules.
+    if (relPath === null || !entry.files.has(relPath) || relPath === '.dsh/repositories.json'
+      || entry.dirtyPaths.size >= MAX_DIRTY_PATHS_BEFORE_RESCAN) {
+      entry.stale = true
+    } else {
+      entry.dirtyPaths.add(relPath)
+    }
+  }
 
   function invalidateWorkspace(root: string): void {
     const key = cacheKey(root)
@@ -456,36 +484,33 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
       },
     ),
 
-    observeEvent(cwd, event) {
-      if (!cwd || typeof event?.type !== 'string') return
-      const data = event.data
-      if (event.type === 'tool/call' && data !== undefined) {
-        const callId = typeof data.callId === 'string' ? data.callId : undefined
-        if (callId !== undefined && typeof data.name === 'string' && MUTATION_TOOLS.has(data.name)) {
-          const relPath = extractMutationPath(data.arguments, cwd)
-          if (relPath !== null) pendingCallPaths.set(callId, { cwd, relPath })
-        }
-        return
-      }
-      if (event.type === 'tool/result' && data !== undefined) {
-        const message = data.message as { isError?: boolean; source?: { callId?: string } } | undefined
-        const callId = message?.source?.callId
-        if (typeof callId !== 'string') return
-        const pending = pendingCallPaths.get(callId)
-        pendingCallPaths.delete(callId)
-        if (pending === undefined || message?.isError === true) return
-        const entry = cache.get(cacheKey(pending.cwd))
-        if (entry === undefined) return
-        if (pending.relPath === '.dsh/repositories.json' || entry.dirtyPaths.size >= MAX_DIRTY_PATHS_BEFORE_RESCAN) {
-          entry.stale = true
-        } else {
-          entry.dirtyPaths.add(pending.relPath)
-        }
+    observeEvent(cwd, event, summary) {
+      if (event.type === 'tool/result') {
+        const { message } = event.data
+        const { callId } = message.source
+        const pending = pendingMutations.get(callId)
+        pendingMutations.delete(callId)
+        if (!message.isError) markDirty(pending)
         return
       }
       if (event.type === 'workspace/changes') {
-        const entry = cache.get(cacheKey(cwd))
-        if (entry !== undefined && entry.dirtyPaths.size === 0) entry.stale = true
+        const root = summary?.cwd ?? cwd
+        if (!root) return
+        const entry = cache.get(cacheKey(root))
+        if (entry === undefined) return
+        // A shell command can change other files in the same turn as a known edit.
+        if (!summary || summary.total !== summary.files.length || summary.files.some(file => {
+          const path = toPosixRel(root, resolve(root, file.path))
+          return path !== null && !entry.dirtyPaths.has(path)
+        })) entry.stale = true
+        return
+      }
+      if (!cwd) return
+      if (event.type === 'tool/call') {
+        const change = parseMutation(cwd, event.data.name, event.data.arguments)
+        if (change !== undefined) pendingMutations.set(event.data.callId, change)
+      } else if (event.type === 'tool/ptc-dispatch' && !event.data.isError) {
+        markDirty(parseMutation(cwd, event.data.name, event.data.arguments))
       }
     },
 
@@ -494,7 +519,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
       for (const active of inFlight.values()) active.controller.abort()
       inFlight.clear()
       cache.clear()
-      pendingCallPaths.clear()
+      pendingMutations.clear()
     },
   }
 }

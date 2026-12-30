@@ -9,6 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-workspace-changes'
 import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 import type { WorkspaceFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
@@ -72,10 +73,14 @@ export function apply(ctx: Context, config?: unknown): void {
   ctx.effect(() => () => { service.dispose() }, 'dsh-iceberg: scan cache lifetime')
 
   ctx.effect(() => ctx.on('session/event', (session: Session, event: SessionEvent) => {
-    service.observeEvent(
-      resolveSessionCwd(ctx, session),
-      event as unknown as { readonly type?: string; readonly data?: Record<string, unknown> },
-    )
+    const cwd = resolveSessionCwd(ctx, session)
+    if (event.type === 'workspace/changes') {
+      // The recorder stores the summary immediately after session.append returns.
+      const changes = ctx.get('workspaceChanges')
+      queueMicrotask(() => service.observeEvent(cwd, event, changes?.summary(session.id, event.seq)))
+    } else {
+      service.observeEvent(cwd, event)
+    }
   }), 'dsh-iceberg: incremental mutation tracking')
 
   registerFetchRoutes(

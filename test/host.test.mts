@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
+import type { WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes/types'
 import { apply, inject, normalizeConfig } from '../index.js'
 import { createNodeFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
@@ -13,6 +14,16 @@ function tempDir(t: TestContext): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-iceberg-host-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
+}
+
+function dispatch(name: string, args: unknown, isError = false) {
+  return {
+    type: 'tool/ptc-dispatch',
+    data: {
+      rootCallId: 'run', parentCallId: 'run', subCallId: `run:${name}`, name,
+      arguments: args, isError, content: [],
+    },
+  } as const
 }
 
 test('host exports inject and skips registration when enabled is false', () => {
@@ -105,7 +116,7 @@ test('service scans real workspace via @miorin/tokei-napi and applies incrementa
   writeFileSync(join(root, 'src', 'main.ts'), 'export const a = 1\nexport const b = 2\nexport const c = 3\n')
   service.observeEvent(root, {
     type: 'tool/call',
-    data: { name: 'write', callId: 'call-1', arguments: JSON.stringify({ path: 'src/main.ts' }) },
+    data: { name: 'write', callId: 'call-1', arguments: JSON.stringify({ file_path: 'src/main.ts' }) },
   })
   service.observeEvent(root, {
     type: 'tool/result',
@@ -116,6 +127,93 @@ test('service scans real workspace via @miorin/tokei-napi and applies incrementa
   const incBody = (await incRes.json()) as Extract<IcebergApiResponse, { ok: true; status: 'ready' }>
   assert.equal(incBody.incremental, true)
   assert.equal(incBody.files[0].code, 3)
+})
+
+test('PTC dispatch tracks successful file edits before the turn summary and ignores reads and failures', async t => {
+  const root = tempDir(t)
+  const file = join(root, 'main.ts')
+  writeFileSync(file, 'export const a = 1\n')
+  const service = createIcebergService({ sessions: { getCwd: () => ({ found: true, cwd: root }) } })
+  t.after(() => service.dispose())
+  const snapshot = async () => {
+    const { body } = await service.snapshot('s', false)
+    assert.ok(body.ok && body.status === 'ready')
+    return body
+  }
+  const first = await snapshot()
+  writeFileSync(file, 'export const a = 1\nexport const b = 2\n')
+  const edit = dispatch('edit', { file_path: file, old_string: '1', new_string: '1\nexport const b = 2' })
+  service.observeEvent(root, { type: 'tool/ptc-dispatch-start', data: edit.data })
+  service.observeEvent(root, dispatch('read', { file_path: file }))
+  service.observeEvent(root, dispatch('write', { file_path: file }, true))
+  assert.deepEqual(await snapshot(), first)
+  service.observeEvent(root, edit)
+  const updated = await snapshot()
+  assert.equal(updated.files[0].code, 2)
+  assert.equal(updated.incremental, true)
+
+  writeFileSync(join(root, 'patch.ts'), 'export const c = 3\n')
+  service.observeEvent(root, dispatch('apply_patch', { input: '*** Begin Patch\n*** Add File: patch.ts\n+export const c = 3\n*** End Patch' }))
+  assert.deepEqual((await snapshot()).files.map(f => f.path), ['main.ts', 'patch.ts'])
+})
+
+test('the host checks deferred workspace summaries for changes beyond known PTC edits', async t => {
+  const root = tempDir(t)
+  writeFileSync(join(root, 'a.ts'), 'export const a = 1\n')
+  const session = { id: 's', header: { cwd: root } }
+  const routes = new Map<string, { fetch(request: Request): Promise<Response> }>()
+  const summaries = new Map<number, WorkspaceChangesSummary>()
+  let publish: (event: unknown) => void = () => assert.fail('session listener missing')
+  apply({
+    effect(setup) { t.after(setup()) },
+    on(event, callback) {
+      if (event === 'session/event') publish = value => callback(session, value)
+      return () => {}
+    },
+    get: name => name === 'workspaceChanges' ? {
+      summary: (id, seq) => id === session.id ? summaries.get(seq) : undefined,
+    } : undefined,
+    sessions: { get: () => session },
+    connection: { fetch: { register(route) { routes.set(route.path, route); return () => { routes.delete(route.path) } } } },
+    fs: createNodeFileSystem(),
+  } as never)
+  const snapshot = async () => {
+    await Promise.resolve()
+    const path = '/api/iceberg.snapshot'
+    const response = await routes.get(path)!.fetch(new Request(`http://127.0.0.1${path}?sessionId=s`))
+    const body = await response.json() as IcebergApiResponse
+    assert.ok(body.ok && body.status === 'ready')
+    return body
+  }
+  await snapshot()
+  const content = 'export const a = 1\nexport const b = 2\n'
+  writeFileSync(join(root, 'a.ts'), content)
+  const write = dispatch('write', { file_path: 'a.ts', content })
+  publish(write)
+  publish({ type: 'workspace/changes', seq: 2, data: { turn: 1 } })
+  // The host adds the summary only once append has published the event.
+  const summary: WorkspaceChangesSummary = {
+    cwd: root, turn: 1, added: 1, deleted: 0, total: 1,
+    files: [{ path: 'a.ts', display: 'a.ts', added: 1, deleted: 0 }],
+  }
+  summaries.set(2, summary)
+  const body = await snapshot()
+  assert.equal(body.incremental, true)
+  assert.equal(body.files[0].code, 2)
+
+  const generated = { path: 'generated.ts', display: 'generated.ts', added: 1, deleted: 0 }
+  for (const [index, extra] of [
+    { ...summary, total: 2, files: [...summary.files, generated] },
+    { ...summary, total: 2 },
+    undefined,
+  ].entries()) {
+    publish(write)
+    writeFileSync(join(root, generated.path), 'doWork()\n'.repeat(index + 1))
+    const seq = 4 + 2 * index
+    publish({ type: 'workspace/changes', seq, data: { turn: 1 } })
+    if (extra) summaries.set(seq, extra)
+    assert.equal((await snapshot()).files.find(f => f.path === generated.path)?.code, index + 1)
+  }
 })
 
 test('service returns 503 native-unavailable when native scanner reports unavailable', async () => {
@@ -244,14 +342,7 @@ test('service scans recursive depth-1 and configured nested Git/JJ repos, skips 
 
   // Incremental mutation inside nested repo plugins/alpha updates cleanly.
   writeFileSync(join(pA, 'a.ts'), 'export const a = 1\nexport const a2 = 2\n')
-  service.observeEvent(root, {
-    type: 'tool/call',
-    data: { name: 'write', callId: 'call-nested', arguments: JSON.stringify({ path: 'plugins/alpha/a.ts' }) },
-  })
-  service.observeEvent(root, {
-    type: 'tool/result',
-    data: { message: { isError: false, source: { callId: 'call-nested' } } },
-  })
+  service.observeEvent(root, dispatch('write', { file_path: 'plugins/alpha/a.ts' }))
   const snap3 = (await (await routeOf('/api/iceberg.snapshot').fetch(
     new Request('http://127.0.0.1/api/iceberg.snapshot?sessionId=s1'),
   )).json()) as Extract<IcebergApiResponse, { ok: true; status: 'ready' }>
