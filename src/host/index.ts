@@ -7,7 +7,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 import type { WorkspaceFileSystem } from '../lib/workspace-repositories.js'
@@ -47,7 +47,7 @@ function adaptDshFileSystem(fs: Context['fs'] | undefined): WorkspaceFileSystem 
     writeText: (target, content, expected, signal, { mode, workspaceRoot, scope }) => fs.writeText(
       target as Parameters<typeof fs.writeText>[0],
       content,
-      expected as Parameters<typeof fs.writeText>[2],
+      { createMode: 0o644, ...(expected ? { expected: expected as FsWriteIntent } : {}) },
       signal,
       { mode, workspaceRoot, sessionId: scope as SessionId | undefined },
     ),

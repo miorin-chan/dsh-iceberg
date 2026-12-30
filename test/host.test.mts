@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { apply, inject, normalizeConfig } from '../index.js'
+import { createNodeFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 import type { IcebergApiResponse } from '../lib/types.js'
 
@@ -29,6 +30,36 @@ test('host exports inject and skips registration when enabled is false', () => {
   }
   apply(ctx as never, { enabled: false })
   assert.equal(registered, 0)
+})
+
+test('the host guards config creation and surfaces a concurrent writer as a conflict', async t => {
+  const root = tempDir(t)
+  const writes: unknown[] = []
+  const routes = new Map<string, { fetch(request: Request): Promise<Response> }>()
+  apply({
+    effect(setup) { t.after(setup()) },
+    on: () => () => {},
+    get: () => undefined,
+    sessions: { get: () => ({ header: { cwd: root } }) },
+    connection: { fetch: { register(route) { routes.set(route.path, route); return () => { routes.delete(route.path) } } } },
+    fs: {
+      ...createNodeFileSystem(),
+      writeText(_target, _content, options, _signal, policy) {
+        writes.push({ options, policy })
+        throw Object.assign(new Error('created concurrently'), { code: 'FS_ALREADY_EXISTS' })
+      },
+    },
+  } as never)
+  const path = '/api/iceberg.repository-config'
+  const result = await routes.get(path)!.fetch(new Request(`http://127.0.0.1${path}`, {
+    method: 'POST', body: JSON.stringify({ sessionId: 's1', revision: 'absent', scanDirectories: [], repositories: [] }),
+  }))
+  assert.deepEqual(writes, [{
+    options: { createMode: 0o644, expected: { kind: 'createIfAbsent' } },
+    policy: { mode: 'workspace-write', workspaceRoot: root, sessionId: 's1' },
+  }])
+  assert.equal(result.status, 409)
+  assert.equal((await result.json()).error.code, 'repository-config-conflict')
 })
 
 test('service scans real workspace via @miorin/tokei-napi and applies incremental updates', async (t) => {
