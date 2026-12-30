@@ -68,14 +68,16 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   }
 }
 
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight']
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect'>
 
 type TabBodyProps = PropsRuntime<'sidebar.right.pane.tab'>
 type TabTitleProps = PropsRuntime<'sidebar.right.pane.tab.title'>
 type FilesActionProps = PropsRuntime<'sidebar.right.tab.files.actions'>
 type BundleConfigProps = PropsRuntime<'plugins.bundle.config'>
 
-export function apply(ctx: Context): void {
+export function apply(ctx: PluginContext): void {
   const { slots, locale, sidebarRightTabs, sidebarRight } = ctx
   ctx.effect(() => locale.register(NS, ICEBERG_DICTIONARIES), 'dsh-iceberg: dictionaries')
   const t = locale.bind(NS)

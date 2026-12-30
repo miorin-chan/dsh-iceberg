@@ -14,7 +14,9 @@ import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 import type { WorkspaceFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 
-export const inject = ['connection', 'sessions', 'fs']
+export const inject = ['connection', 'sessions', 'fs'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'get' | 'logger' | 'on'>
 
 interface OptionalWorkingDirectoryService {
   get(session: Session): string | undefined
@@ -29,7 +31,7 @@ export function normalizeConfig(raw: unknown): IcebergHostConfig {
   return { enabled }
 }
 
-function resolveSessionCwd(ctx: Context, session: Session): string | undefined {
+function resolveSessionCwd(ctx: Pick<Context, 'get'>, session: Session): string | undefined {
   const wd = ctx.get('workingDirectory') as OptionalWorkingDirectoryService | undefined
   const cwd = wd?.get(session) ?? session.header?.cwd
   return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
@@ -55,7 +57,7 @@ function adaptDshFileSystem(fs: Context['fs'] | undefined): WorkspaceFileSystem 
   }
 }
 
-export function apply(ctx: Context, config?: unknown): void {
+export function apply(ctx: PluginContext, config?: unknown): void {
   if (!normalizeConfig(config).enabled) return
 
   const service = createIcebergService({
