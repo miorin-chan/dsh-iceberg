@@ -12,6 +12,9 @@ powered by [`@miorin/tokei-napi`](../../packages/tokei-napi/README.md).
   and **By name (A–Z)**.
 - Interactive language bar and facet toggles (`Source`, `+Tests`, `+Docs`,
   `+Locks`) recalculate directory totals in memory.
+- Set the default order and which files to include on the plugin detail page for all clients using the same DSH profile.
+  Toolbar changes affect the current tab only.
+  The Files button setting stays in this browser or desktop app.
 - Instant path and filename filtering auto-expands matching branches and restores previous expansion on `Esc`.
 - Shares `<workspace>/.dsh/repositories.json` and the **Manage Repositories** dialog
   with Repo Atelier (supporting both Git and Jujutsu): automatically scans nested repositories ignored
@@ -24,9 +27,11 @@ powered by [`@miorin/tokei-napi`](../../packages/tokei-napi/README.md).
 ## Install and Check
 
 Install `@miorin/dsh-iceberg` to use the plugin.
-Standalone development:
+Build the linked [preferences package](../../packages/dsh-client-preferences/README.md) in a fresh source checkout
+before running the plugin checks.
 
 ```sh
+pnpm --dir ../../packages/dsh-client-preferences install --frozen-lockfile
 pnpm install --offline --ignore-scripts
 npm test
 npm run check
