@@ -1,44 +1,76 @@
-/** Browser-local preferences store for `@miorin/dsh-iceberg`. */
-import { createJsonPreferencesStore, type PreferenceStorageLike } from '@miorin/dsh-client-preferences/storage'
-import { DEFAULT_PREFERENCES, SORT_MODES, type IcebergPreferences, type SortMode } from '../lib/types.js'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { createProfilePreferences, type ProfileField } from '@miorin/dsh-client-preferences/profile'
+import { booleanPreferenceCodec, createPreferenceField, resolveLocalStorage } from '@miorin/dsh-client-preferences/storage'
+import { DEFAULT_PREFERENCES, SORT_MODES, type ViewDefaults, type SortMode } from '../lib/types.js'
 
-export const PREFERENCES_STORAGE_KEY = 'dsh.iceberg.preferences.v1'
+const STORAGE_KEY = 'dsh.iceberg.preferences.v1'
 
 function isSortMode(value: unknown): value is SortMode {
   return typeof value === 'string' && (SORT_MODES as readonly string[]).includes(value)
 }
 
-export function normalizePreferences(raw: unknown): IcebergPreferences {
-  if (raw === null || typeof raw !== 'object') return DEFAULT_PREFERENCES
-  const obj = raw as Record<string, unknown>
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean'
+}
+
+function readRecord(): Record<string, unknown> {
+  const raw = resolveLocalStorage()?.getItem(STORAGE_KEY)
+  if (raw == null) return {}
+  const data: unknown = JSON.parse(raw)
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('Expected a preferences object')
+  return data as Record<string, unknown>
+}
+
+function field<K extends keyof ViewDefaults>(
+  key: K, validate: ProfileField<ViewDefaults[K]>['validate'],
+): ProfileField<ViewDefaults[K]> {
   return {
-    defaultSort: isSortMode(obj.defaultSort) ? obj.defaultSort : DEFAULT_PREFERENCES.defaultSort,
-    includeTests: typeof obj.includeTests === 'boolean' ? obj.includeTests : DEFAULT_PREFERENCES.includeTests,
-    includeDocs: typeof obj.includeDocs === 'boolean' ? obj.includeDocs : DEFAULT_PREFERENCES.includeDocs,
-    includeLocks: typeof obj.includeLocks === 'boolean' ? obj.includeLocks : DEFAULT_PREFERENCES.includeLocks,
-    showFilesHeaderAction: typeof obj.showFilesHeaderAction === 'boolean'
-      ? obj.showFilesHeaderAction
-      : DEFAULT_PREFERENCES.showFilesHeaderAction,
+    defaultValue: DEFAULT_PREFERENCES[key],
+    validate,
+    readLegacy() {
+      const value = readRecord()[key]
+      return validate(value) ? value : undefined
+    },
+    clearLegacy(value) {
+      const record = readRecord()
+      if (record[key] !== value) return
+      delete record[key]
+      resolveLocalStorage()?.setItem(STORAGE_KEY, JSON.stringify(record))
+    },
   }
 }
 
-export interface PreferencesStore {
-  getSnapshot(): IcebergPreferences
-  subscribe(listener: () => void): () => void
-  update(patch: Partial<IcebergPreferences>): boolean
-}
+export type PreferencesStore = ReturnType<typeof createPreferencesStore>
 
-export function createPreferencesStore(storage?: PreferenceStorageLike): PreferencesStore {
-  const store = createJsonPreferencesStore<IcebergPreferences>({
-    key: PREFERENCES_STORAGE_KEY,
-    normalize: normalizePreferences,
-    storage,
-    onWriteFailure: 'keep',
+export function createPreferencesStore(form: ConfigForm<ViewDefaults>) {
+  const profile = createProfilePreferences<ViewDefaults>(form, {
+    defaultSort: field('defaultSort', isSortMode),
+    includeTests: field('includeTests', isBoolean),
+    includeDocs: field('includeDocs', isBoolean),
+    includeLocks: field('includeLocks', isBoolean),
+  })
+  // Read the latest record on every local edit so a stale snapshot cannot restore migrated fields.
+  const local = createPreferenceField({
+    key: STORAGE_KEY,
+    codec: booleanPreferenceCodec(DEFAULT_PREFERENCES.showFilesHeaderAction),
     listenStorage: false,
+    storage: {
+      getItem() {
+        const value = readRecord().showFilesHeaderAction
+        return isBoolean(value) ? String(value) : null
+      },
+      setItem(key, value) {
+        const storage = resolveLocalStorage()
+        if (!storage) throw new Error('Browser storage unavailable')
+        storage.setItem(key, JSON.stringify({ ...readRecord(), showFilesHeaderAction: value === 'true' }))
+      },
+    },
   })
   return {
-    getSnapshot: store.getSnapshot,
-    subscribe: store.subscribe,
-    update: store.update,
+    local, profile, form,
+    dispose() {
+      profile.dispose()
+      local.dispose()
+    },
   }
 }

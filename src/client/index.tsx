@@ -29,6 +29,7 @@ import {
 import { mountPluginStyle } from '@miorin/dsh-client-micro-ui/style'
 import { sumActiveCode } from '../lib/facets.js'
 import { formatCompactCount } from '../lib/tree.js'
+import type { ViewDefaults } from '../lib/types.js'
 import { createSnapshotClientStore } from './client-store.js'
 import { IcebergIcon } from './icons.js'
 import { IcebergPanel, type ContextMenuTriggerLike } from './IcebergPanel.js'
@@ -68,7 +69,7 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   }
 }
 
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight'] satisfies (keyof Context)[]
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'configForms'] satisfies (keyof Context)[]
 
 type PluginContext = Pick<Context, (typeof inject)[number] | 'effect'>
 
@@ -106,7 +107,8 @@ export function apply(ctx: PluginContext): void {
     return active
   }
 
-  const preferences = createPreferencesStore()
+  const preferences = createPreferencesStore(ctx.configForms.get<ViewDefaults>(TAB_ID))
+  ctx.effect(() => () => preferences.dispose(), 'dsh-iceberg: preferences')
   const snapshots = createSnapshotClientStore()
   ctx.effect(() => () => { snapshots.dispose() }, 'dsh-iceberg: snapshot store')
 
@@ -122,9 +124,9 @@ export function apply(ctx: PluginContext): void {
       listener => snapshots.subscribe(sessionId, listener),
       () => snapshots.get(sessionId, cwd),
     )
-    const prefs = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
-    const codeTotal = 'data' in state && state.data ? sumActiveCode(state.data.files, prefs) : undefined
-    return { prefs, codeTotal }
+    const { profile } = preferences
+    const prefs = useSyncExternalStore(profile.subscribe, profile.getSnapshot)
+    return 'data' in state && state.data ? sumActiveCode(state.data.files, prefs) : undefined
   }
 
   function IcebergTabBody(props: TabBodyProps) {
@@ -155,7 +157,7 @@ export function apply(ctx: PluginContext): void {
   }
 
   function IcebergTabTitle(props: TabTitleProps) {
-    const { codeTotal } = useActiveCodeTotal(props)
+    const codeTotal = useActiveCodeTotal(props)
     const compact = codeTotal !== undefined ? formatCompactCount(codeTotal) : undefined
     return (
       <span className="dsh-iceberg-tab-title" data-has-count={compact !== undefined || undefined}>
@@ -167,9 +169,10 @@ export function apply(ctx: PluginContext): void {
   }
 
   function FilesHeaderAction(props: FilesActionProps) {
-    const { prefs, codeTotal } = useActiveCodeTotal(props)
+    const codeTotal = useActiveCodeTotal(props)
+    const show = useSyncExternalStore(preferences.local.subscribe, preferences.local.getSnapshot)
 
-    if (!prefs.showFilesHeaderAction) return null
+    if (!show) return null
     const tooltip = codeTotal !== undefined
       ? t('filesAction.withCount', { count: codeTotal.toLocaleString() })
       : t('filesAction.label')

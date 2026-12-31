@@ -50,12 +50,15 @@ export type IcebergApiResponse =
     readonly detail?: string
   }
 
-/** Browser-persisted preferences edited from plugin settings (`plugins.bundle.config`). */
-export interface IcebergPreferences {
+/** Shared defaults for a newly opened panel. */
+export interface ViewDefaults {
   readonly defaultSort: SortMode
   readonly includeTests: boolean
   readonly includeDocs: boolean
   readonly includeLocks: boolean
+}
+
+export interface IcebergPreferences extends ViewDefaults {
   readonly showFilesHeaderAction: boolean
 }
 

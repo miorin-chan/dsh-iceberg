@@ -90,6 +90,7 @@ async function mountStats(t: TestContext, initial: Response) {
   const el = mounted.container
   return {
     el,
+    form: ctx.configForms.get('dsh-iceberg'),
     act: roots.act,
     switchTo: (cwd: string) => roots.act(async () => { mounted.root.render(panel(cwd)) }),
     click: (action: 'refresh' | 'retry') => roots.act(async () => {
@@ -170,6 +171,72 @@ test('switching directories within a session drops old counts and ignores a late
   assert.ok(!el.querySelector('.dsh-iceberg-tab-count'))
 })
 
+const defaults = { defaultSort: 'code-mixed', includeTests: false, includeDocs: false, includeLocks: false }
+const storageKey = 'dsh.iceberg.preferences.v1'
+
+test('the first Host defaults fill untouched fields without undoing temporary view changes', async t => {
+  const { el, act, form, switchTo } = await mountStats(t, stats('/repo', 42))
+  const sort = () => el.querySelector('[data-sort-mode]')?.getAttribute('data-sort-mode')
+  const facet = (key: string) => el.querySelector<HTMLButtonElement>(`[data-iceberg-facet="${key}"]`)!
+  await act(async () => facet('test').click())
+  await act(async () => el.querySelector<HTMLButtonElement>('[data-iceberg-sort-toggle]')!.click())
+  await act(async () => el.querySelector<HTMLButtonElement>('[data-menu-id="code-dirs-first"]')!.click())
+  const value = { ...defaults, defaultSort: 'name', includeDocs: true }
+  await act(async () => form.publish({ status: 'ready', value, base: defaults, user: value, revision: 4 }))
+  assert.equal(sort(), 'code-dirs-first')
+  assert.equal(facet('test').getAttribute('aria-pressed'), 'true')
+  assert.equal(facet('doc').getAttribute('aria-pressed'), 'true')
+  await act(async () => form.replaceValue({ ...value, includeLocks: true }))
+  assert.equal(facet('lock').getAttribute('aria-pressed'), 'false')
+  globalThis.fetch = async () => stats('/new', 20)
+  await switchTo('/new')
+  assert.equal(sort(), 'name')
+  assert.equal(facet('test').getAttribute('aria-pressed'), 'false')
+  assert.equal(facet('lock').getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(form.writes, [])
+})
+
+test('migration preserves foreign, changed and invalid fields across a local Files button edit', async t => {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const loaded = loadBundle()
+  const roots = loaded.createRootManager()
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: { sidebarRightTabs: { register: () => () => {} }, sidebarRight: {} },
+  })
+  t.after(async () => {
+    await roots.unmountAllAsync()
+    ctx.disposeSync()
+    ctx.assertClean()
+    dom.restore()
+  })
+  const form = ctx.configForms.get('dsh-iceberg')
+  const other = { showFilesHeaderAction: false, includeDocs: 'invalid', future: 7 }
+  const old = { ...other, defaultSort: 'name', includeTests: true, includeLocks: true }
+  dom.localStorage.setItem(storageKey, JSON.stringify(old))
+  loaded.plugin.apply(ctx)
+  const settings = ctx.slots.entriesOfSlot('plugins.bundle.config')[0]
+  const { container } = await roots.mountAsync(loaded.react.createElement(settings.component, { view: 'page' }))
+  const switches = container.querySelectorAll<HTMLButtonElement>('[role="switch"]')
+  assert.equal(switches[0].disabled, true)
+  assert.equal(switches[3].disabled, false)
+  assert.equal(switches[3].getAttribute('aria-checked'), 'false')
+  dom.localStorage.setItem(storageKey, JSON.stringify({ ...old, includeLocks: false }))
+  await roots.act(async () => form.publish({ status: 'ready', value: defaults, base: defaults, user: {}, revision: 9 }))
+  assert.deepEqual(form.writes, [{
+    kind: 'mutate', expectedRevision: 9, ops: [
+      { op: 'set', path: ['defaultSort'], value: 'name' },
+      { op: 'set', path: ['includeTests'], value: true },
+    ],
+  }])
+  assert.deepEqual(JSON.parse(dom.localStorage.getItem(storageKey)!), { ...other, includeLocks: false })
+  await roots.act(async () => form.setWritable(false))
+  assert.equal(switches[2].disabled, true)
+  await roots.act(async () => switches[3].click())
+  assert.deepEqual(JSON.parse(dom.localStorage.getItem(storageKey)!), { ...other, showFilesHeaderAction: true, includeLocks: false })
+  assert.equal(form.writes.length, 1)
+})
+
 test('client bundle registers tab, files header action, settings, and disposes cleanly', async () => {
   const dom = installDomEnvironment({
     url: 'http://127.0.0.1/',
@@ -182,7 +249,7 @@ test('client bundle registers tab, files header action, settings, and disposes c
   const mod = loaded.plugin
   const roots = loaded.createRootManager()
 
-  assert.deepEqual([...mod.inject], ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight'])
+  assert.deepEqual([...mod.inject], ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'configForms'])
 
   const savedPayloads: unknown[] = []
   let snapshotFetches = 0
@@ -259,6 +326,8 @@ test('client bundle registers tab, files header action, settings, and disposes c
   })
 
   try {
+    const form = ctx.configForms.get('dsh-iceberg')
+    form.publish({ status: 'ready', value: defaults, base: defaults, user: {}, revision: 1 })
     mod.apply(ctx)
     assertEightLocaleParity(ctx.locale.getNamespace('iceberg'))
     const sheet = dom.document.head.querySelector('style[data-dsh-iceberg-styles]')
@@ -386,13 +455,21 @@ test('client bundle registers tab, files header action, settings, and disposes c
     assert.ok(settingsMounted.container.querySelector('[data-iceberg-settings]'))
     const tabs = [...settingsMounted.container.querySelectorAll('[role="tab"]')] as HTMLButtonElement[]
     assert.equal(tabs.length, 3)
+    form.setRejectWrites(true)
+    await roots.act(async () => { tabs[1].click() })
+    assert.equal(tabs[0].getAttribute('aria-selected'), 'true')
+    assert.ok(settingsMounted.container.querySelector('[role="alert"]'))
+    form.setRejectWrites(false)
     await roots.act(async () => { tabs[1].click() })
     assert.equal(tabs[1].getAttribute('aria-selected'), 'true')
+    assert.ok(!settingsMounted.container.querySelector('[role="alert"]'))
     const switches = [...settingsMounted.container.querySelectorAll('[role="switch"]')] as HTMLButtonElement[]
     assert.equal(switches.length, 4)
     const beforeTests = switches[0].getAttribute('aria-checked')
     await roots.act(async () => { switches[0].click() })
     assert.notEqual(switches[0].getAttribute('aria-checked'), beforeTests)
+    assert.deepEqual(form.getSnapshot().user, { defaultSort: 'code-dirs-first', includeTests: true })
+    assert.equal(dom.localStorage.getItem(storageKey), null)
 
     await roots.unmountAllAsync()
 

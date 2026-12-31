@@ -26,7 +26,7 @@ import {
   highlightRanges,
   type TreeNode,
 } from '../lib/tree.js'
-import type { FacetId, SortMode } from '../lib/types.js'
+import type { FacetId, SortMode, ViewDefaults } from '../lib/types.js'
 import type { SnapshotClientStore } from './client-store.js'
 import { ManageReposIcon, SortBarsIcon } from './icons.js'
 import { languageColor, shortLanguageName } from './language-colors.js'
@@ -139,12 +139,14 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
   const getSnapshot = useCallback(() => snapshots.get(sessionId, cwd), [snapshots, sessionId, cwd])
   const state = useSyncExternalStore(subscribeSnapshot, getSnapshot)
 
-  const initialPrefs = useMemo(() => preferences.getSnapshot(), [preferences])
-  const [sortMode, setSortMode] = useState<SortMode>(initialPrefs.defaultSort)
+  const { profile } = preferences
+  const current = useSyncExternalStore(profile.subscribe, profile.getSnapshot)
+  // Capture the first accepted defaults for this panel. Early toolbar choices win field by field.
+  const [initial, setInitial] = useState<ViewDefaults | undefined>(() => profile.isReady() ? current : undefined)
+  if (!initial && profile.isReady()) setInitial(current)
+  const [overrides, setOverrides] = useState<Partial<ViewDefaults>>({})
+  const { defaultSort: sortMode, includeTests, includeDocs, includeLocks } = { ...(initial ?? current), ...overrides }
   const [sortMenuOpen, setSortMenuOpen] = useState(false)
-  const [includeTests, setIncludeTests] = useState(initialPrefs.includeTests)
-  const [includeDocs, setIncludeDocs] = useState(initialPrefs.includeDocs)
-  const [includeLocks, setIncludeLocks] = useState(initialPrefs.includeLocks)
   const [languageFilter, setLanguageFilter] = useState<string | null>(null)
   const [filterBarOpen, setFilterBarOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -375,7 +377,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
           items={sortMenuItems}
           onSelect={id => {
             if (id === 'code-mixed' || id === 'code-dirs-first' || id === 'name') {
-              setSortMode(id)
+              setOverrides(previous => ({ ...previous, defaultSort: id }))
             }
             setSortMenuOpen(false)
           }}
@@ -455,7 +457,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
         <div className="dsh-iceberg-note" data-iceberg-state="loading">
           <span className="dsh-iceberg-loading-row">
             <StateDot state="ongoing" size={12} />
-            <span>{t('loading')}</span>
+            <span>{t('scanning')}</span>
           </span>
         </div>
       )}
@@ -484,7 +486,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
                   className="dsh-iceberg-pill"
                   aria-pressed={includeTests}
                   data-iceberg-facet="test"
-                  onClick={() => { setIncludeTests(v => !v) }}
+                  onClick={() => setOverrides(previous => ({ ...previous, includeTests: !includeTests }))}
                 >
                   {t('facet.test')}
                 </button>
@@ -493,7 +495,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
                   className="dsh-iceberg-pill"
                   aria-pressed={includeDocs}
                   data-iceberg-facet="doc"
-                  onClick={() => { setIncludeDocs(v => !v) }}
+                  onClick={() => setOverrides(previous => ({ ...previous, includeDocs: !includeDocs }))}
                 >
                   {t('facet.doc')}
                 </button>
@@ -502,7 +504,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
                   className="dsh-iceberg-pill"
                   aria-pressed={includeLocks}
                   data-iceberg-facet="lock"
-                  onClick={() => { setIncludeLocks(v => !v) }}
+                  onClick={() => setOverrides(previous => ({ ...previous, includeLocks: !includeLocks }))}
                 >
                   {t('facet.lock')}
                 </button>
@@ -731,7 +733,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
           <div className="dsh-iceberg-foot" data-iceberg-foot>
             <span>
               {isLoading
-                ? t('loading')
+                ? t('scanning')
                 : `tokei-napi · ${Math.round(readyData.durationMs)} ms${nestedRepoCount > 0 ? ` · ${t('footer.nestedRepos', { count: formatNumber(nestedRepoCount) })}` : ''}${readyData.incremental ? ` · ${t('footer.incremental')}` : ''}${readyData.truncated ? ` · ${t('footer.truncated')}` : ''}`}
             </span>
             <span>
