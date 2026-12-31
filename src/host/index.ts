@@ -10,13 +10,24 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type { FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace-changes'
+import type {} from '@deepseek-ai/dsh-settings'
+import z from '@deepseek-ai/schemastery'
 import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
+import { DEFAULT_PREFERENCES, SORT_MODES } from '../lib/types.js'
 import type { WorkspaceFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 
 export const inject = ['connection', 'sessions', 'fs'] satisfies (keyof Context)[]
 
-type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'get' | 'logger' | 'on'>
+export const Config = z.object({
+  enabled: z.boolean().default(true),
+  defaultSort: z.union(SORT_MODES.map(mode => z.const(mode))).default(DEFAULT_PREFERENCES.defaultSort).volatile(),
+  includeTests: z.boolean().default(DEFAULT_PREFERENCES.includeTests).volatile(),
+  includeDocs: z.boolean().default(DEFAULT_PREFERENCES.includeDocs).volatile(),
+  includeLocks: z.boolean().default(DEFAULT_PREFERENCES.includeLocks).volatile(),
+})
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'fiber' | 'get' | 'inject' | 'logger' | 'on'>
 
 interface OptionalWorkingDirectoryService {
   get(session: Session): string | undefined
@@ -58,6 +69,10 @@ function adaptDshFileSystem(fs: Context['fs'] | undefined): WorkspaceFileSystem 
 }
 
 export function apply(ctx: PluginContext, config?: unknown): void {
+  ctx.inject(['settings'], (scope: Pick<Context, 'settings' | 'effect'>) => {
+    scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber))
+  })
+
   if (!normalizeConfig(config).enabled) return
 
   const service = createIcebergService({

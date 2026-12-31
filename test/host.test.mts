@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import type { WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes/types'
-import { apply, inject, normalizeConfig } from '../index.js'
+import { apply, Config, inject, normalizeConfig } from '../index.js'
 import { createNodeFileSystem } from '../lib/workspace-repositories.js'
 import { createIcebergRoutes, createIcebergService } from '../lib/workspace-service.js'
 import type { IcebergApiResponse } from '../lib/types.js'
@@ -26,6 +26,19 @@ function dispatch(name: string, args: unknown, isError = false) {
   } as const
 }
 
+test('only view defaults are volatile, and invalid sort and facet choices are rejected', () => {
+  const defaults = Config({})
+  assert.equal(defaults.enabled, true)
+  assert.equal(defaults.defaultSort.get(), 'code-mixed')
+  assert.equal(defaults.includeTests.get(), false)
+  assert.equal(defaults.includeDocs.get(), false)
+  assert.equal(defaults.includeLocks.get(), false)
+  assert.equal(Config({ defaultSort: 'name' }).defaultSort.get(), 'name')
+  assert.equal(Config({ includeDocs: true }).includeDocs.get(), true)
+  assert.throws(() => Config({ defaultSort: 'invalid' }), /defaultSort/)
+  assert.throws(() => Config({ includeDocs: 1 }), /includeDocs expected boolean/)
+})
+
 test('host exports inject and skips registration when enabled is false', () => {
   assert.deepEqual([...inject], ['connection', 'sessions', 'fs'])
   assert.equal(normalizeConfig({ enabled: false }).enabled, false)
@@ -33,13 +46,14 @@ test('host exports inject and skips registration when enabled is false', () => {
 
   let registered = 0
   const ctx = {
+    inject: () => {},
     effect: () => () => {},
     on: () => () => {},
     get: () => undefined,
     sessions: { get: () => undefined },
     connection: { fetch: { register: () => { registered += 1; return () => {} } } },
   }
-  apply(ctx as never, { enabled: false })
+  apply(ctx as never, Config({ enabled: false }))
   assert.equal(registered, 0)
 })
 
@@ -48,6 +62,7 @@ test('the host guards config creation and surfaces a concurrent writer as a conf
   const writes: unknown[] = []
   const routes = new Map<string, { fetch(request: Request): Promise<Response> }>()
   apply({
+    inject: () => {},
     effect(setup) { t.after(setup()) },
     on: () => () => {},
     get: () => undefined,
@@ -165,6 +180,7 @@ test('the host checks deferred workspace summaries for changes beyond known PTC 
   const summaries = new Map<number, WorkspaceChangesSummary>()
   let publish: (event: unknown) => void = () => assert.fail('session listener missing')
   apply({
+    inject: () => {},
     effect(setup) { t.after(setup()) },
     on(event, callback) {
       if (event === 'session/event') publish = value => callback(session, value)
