@@ -105,7 +105,7 @@
     "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-knobs-ui": "0.1.3",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
-    "@miorin/workspace-repositories": "0.1.1",
+    "@miorin/workspace-repositories": "link:../../packages/workspace-repositories",
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
