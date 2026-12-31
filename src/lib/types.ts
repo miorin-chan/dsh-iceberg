@@ -16,7 +16,6 @@ export interface IcebergDiscoveredRepo {
   readonly path: string
   readonly name: string
   readonly enclosing: boolean
-  readonly availableVcs: readonly string[]
   readonly sources: readonly RepositorySource[]
   readonly linkedWorktree?: boolean
 }

@@ -285,7 +285,6 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
           path: repo.path,
           name: repo.name,
           enclosing: repo.enclosing,
-          availableVcs: repo.availableVcs,
           sources: repo.sources,
           ...(repo.linkedWorktree === true ? { linkedWorktree: true } : {}),
         }))
@@ -574,13 +573,16 @@ export function createIcebergRoutes(service: IcebergService): readonly RouteRegi
         return errorJson(400, 'repository-config-invalid', 'Expected a JSON object.')
       }
       const body = parsed as Record<string, unknown>
+      if ('backends' in body) {
+        return errorJson(400, 'repository-config-invalid', 'Repository tool preferences are no longer supported.')
+      }
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId : readParam(req, 'sessionId')
       return service.saveRepositoryConfig(sessionId, {
         revision: body.revision,
         scanDirectories: body.scanDirectories,
         repositories: body.repositories,
         repositoryLimit: body.repositoryLimit,
-        backends: body.backends,
+        migrate: body.migrate,
       }, req.signal)
     }),
   ]
