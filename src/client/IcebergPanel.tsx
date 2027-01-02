@@ -9,8 +9,10 @@ import {
   IconFolderOpenRegular,
   IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
+  Input,
   Menu,
   PathLabel,
+  SegmentedControl,
   StateDot,
   Tooltip,
   classifyFileType,
@@ -18,6 +20,7 @@ import {
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PaneId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { RepositoryConfigDialog } from '@miorin/workspace-repositories/react'
+import { createWorkspaceRepoTranslator } from '@miorin/workspace-repositories/react/locales'
 import { activeFacetsFromPreferences } from '../lib/facets.js'
 import {
   ancestorPathsOf,
@@ -35,6 +38,7 @@ import type { PreferencesStore } from './preferences.js'
 import { createIcebergRepoApi } from './repo-api.js'
 
 const MAX_LEGEND_CHIPS = 4
+const WORKSPACE_REPO_PRIMITIVES = { Button, Input, SegmentedControl, StateDot, Tooltip }
 
 export interface ContextMenuTriggerLike {
   readonly getTriggerProps?: (target: {
@@ -157,6 +161,7 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
   const [dismissedHintKey, setDismissedHintKey] = useState<string | null>(null)
 
   const repoApi = useMemo(() => createIcebergRepoApi(sessionId), [sessionId])
+  const repoT = useMemo(() => createWorkspaceRepoTranslator(locale), [locale])
 
   const inputRef = useRef<HTMLInputElement>(null)
   const savedExpandedRef = useRef<ReadonlySet<string> | null>(null)
@@ -752,6 +757,8 @@ export function IcebergPanel(props: IcebergPanelProps): ReactNode {
           repositories={readyData?.repositories ?? []}
           truncation={readyData?.repositoriesTruncation ?? null}
           locale={locale}
+          t={repoT}
+          primitives={WORKSPACE_REPO_PRIMITIVES}
           onCancel={() => { setManageReposOpen(false) }}
           onSaved={() => {
             setManageReposOpen(false)

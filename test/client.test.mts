@@ -417,6 +417,7 @@ test('client bundle registers tab, files header action, settings, and disposes c
     })
     const dialog = panel.querySelector('[role="dialog"]') as HTMLFormElement
     assert.ok(dialog)
+    assert.equal(dialog.querySelector('[data-ws-repo-fallback]'), null)
     await roots.act(async () => {
       ;(dialog.querySelector('.ws-repo-scan') as HTMLButtonElement).click()
       await flush()

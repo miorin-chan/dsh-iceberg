@@ -15,17 +15,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsRuntime, SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
-import {
-  Button,
-  Input,
-  SegmentedControl,
-  StateDot,
-  Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import {
-  provideWorkspaceRepositoryPrimitives,
-  workspaceRepositoriesStyles,
-} from '@miorin/workspace-repositories/react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { workspaceRepositoriesStyles } from '@miorin/workspace-repositories/react'
 import { mountPluginStyle } from '@miorin/dsh-client-micro-ui/style'
 import { sumActiveCode } from '../lib/facets.js'
 import { formatCompactCount } from '../lib/tree.js'
@@ -82,11 +73,6 @@ export function apply(ctx: PluginContext): void {
   const { slots, locale, sidebarRightTabs, sidebarRight } = ctx
   ctx.effect(() => locale.register(NS, ICEBERG_DICTIONARIES), 'dsh-iceberg: dictionaries')
   const t = locale.bind(NS)
-
-  ctx.effect(() => {
-    provideWorkspaceRepositoryPrimitives({ Button, Input, SegmentedControl, StateDot, Tooltip })
-    return () => { provideWorkspaceRepositoryPrimitives(null) }
-  }, 'dsh-iceberg: workspace-repositories primitives')
 
   ctx.effect(() => {
     const doc = globalThis.document
