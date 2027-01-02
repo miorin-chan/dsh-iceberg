@@ -17,7 +17,7 @@ import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sideb
 import type { PropsRuntime, SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { workspaceRepositoriesStyles } from '@miorin/workspace-repositories/react'
-import { mountPluginStyle } from '@miorin/dsh-client-micro-ui/style'
+import { mountPluginStyle } from '@miorin/workbench-ui/style'
 import { sumActiveCode } from '../lib/facets.js'
 import { formatCompactCount } from '../lib/tree.js'
 import type { ViewDefaults } from '../lib/types.js'
