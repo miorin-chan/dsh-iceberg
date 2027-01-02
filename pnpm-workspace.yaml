@@ -93,4 +93,5 @@ minimumReleaseAgeExclude:
   - '@miorin/dsh-plugin-test-kit@0.1.1'
   - '@miorin/tokei-napi@0.1.1'
   - '@miorin/vitrine-shots@0.1.0'
-  - '@miorin/workspace-repositories@0.1.2'
+  - '@miorin/workbench-ui@0.1.0'
+  - '@miorin/workspace-repositories@0.1.3'

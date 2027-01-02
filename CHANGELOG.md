@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6 — 2027-01-02
+
+- Upgrade `@miorin/workspace-repositories` to `0.1.3` with context-provided primitives, per-locale subpaths,
+  `@miorin/workbench-ui` modal dialog handling, and `.kanon/repositories.json` shared configuration.
+
 ## 0.1.4 — 2026-12-30
 
 - Refresh file counts after successful native and PTC writes, including new files and changes missing
