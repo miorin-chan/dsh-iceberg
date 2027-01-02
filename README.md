@@ -33,8 +33,8 @@ before running the plugin checks.
 ```sh
 pnpm --dir ../../packages/dsh-client-preferences install --frozen-lockfile
 pnpm install --offline --ignore-scripts
-npm test
-npm run check
+pnpm test
+pnpm run check
 ```
 
 See [DESIGN.md](DESIGN.md) and [docs/README.md](docs/README.md) for details.

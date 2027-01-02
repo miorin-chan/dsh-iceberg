@@ -27,8 +27,8 @@
 ```sh
 pnpm --dir ../../packages/dsh-client-preferences install --frozen-lockfile
 pnpm install --offline --ignore-scripts
-npm test
-npm run check
+pnpm test
+pnpm run check
 ```
 
 设计与说明见 [DESIGN.md](DESIGN.md) 与 [docs/README.md](docs/README.md)。
