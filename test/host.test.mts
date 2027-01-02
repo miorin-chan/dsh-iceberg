@@ -90,10 +90,10 @@ test('the host guards config creation and surfaces a concurrent writer as a conf
 
 test('Iceberg forwards explicit migration consent and rejects obsolete repository preference writes', async t => {
   const root = tempDir(t)
-  mkdirSync(join(root, '.dsh'))
+  mkdirSync(join(root, '.kanon'))
   mkdirSync(join(root, '.git'))
   mkdirSync(join(root, '.jj', 'repo'), { recursive: true })
-  const path = join(root, '.dsh', 'repositories.json')
+  const path = join(root, '.kanon', 'repositories.json')
   const legacy = JSON.stringify({ scanDirectories: [], repositories: [], backends: [{ path: '.', vcs: 'git' }] })
   writeFileSync(path, legacy)
   const service = createIcebergService({ sessions: { getCwd: () => ({ found: true, cwd: root }) } })
@@ -279,7 +279,7 @@ test('service returns 503 native-unavailable when native scanner reports unavail
   })
 })
 
-test('service scans recursive depth-1 and configured nested Git/JJ repos, skips worktrees, and manages .dsh/repositories.json', async (t) => {
+test('service scans recursive depth-1 and configured nested Git/JJ repos, skips worktrees, and manages .kanon/repositories.json', async (t) => {
   const root = tempDir(t)
   mkdirSync(join(root, '.git'), { recursive: true })
   mkdirSync(join(root, 'src'), { recursive: true })

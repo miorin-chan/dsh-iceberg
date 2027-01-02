@@ -26,6 +26,8 @@ import {
   loadRepositoriesConfig,
   mapLimited,
   previewRepositoryRule,
+  REPOSITORIES_CONFIG_DIR,
+  REPOSITORIES_CONFIG_FILE,
   RepositoryConfigError,
   requireCwdTarget,
   sameRepoPath,
@@ -214,7 +216,7 @@ export interface IcebergService {
   dispose(): void
 }
 
-/** Create the workspace scan cache, shared `.dsh/repositories.json` service, and incremental update coordinator. */
+/** Create the workspace scan cache, shared `.kanon/repositories.json` service, and incremental update coordinator. */
 export function createIcebergService(options: IcebergServiceOptions): IcebergService {
   const scanner = options.scanner ?? loadDefaultScanner()
   const fs = options.fs ?? createNodeFileSystem()
@@ -229,7 +231,7 @@ export function createIcebergService(options: IcebergServiceOptions): IcebergSer
     if (entry === undefined) return
     const { relPath } = change
     // Newly seen paths must go through directory discovery and its ignore rules.
-    if (relPath === null || !entry.files.has(relPath) || relPath === '.dsh/repositories.json'
+    if (relPath === null || !entry.files.has(relPath) || relPath === `${REPOSITORIES_CONFIG_DIR}/${REPOSITORIES_CONFIG_FILE}`
       || entry.dirtyPaths.size >= MAX_DIRTY_PATHS_BEFORE_RESCAN) {
       entry.stale = true
     } else {
