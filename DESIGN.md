@@ -37,7 +37,6 @@
   可协作取消、按 `turn/end` 等事件做局部增量更新）。
   冰山一角与版本工作台共用[仓库发现规则和管理弹窗](../../packages/workspace-repositories/DESIGN.md)。
   扫描仅读取工作区的 `.kanon/repositories.json`。
-  遇到旧版工具偏好时，先在弹窗中确认迁移，再保存扫描范围并刷新统计。
   - 对默认发现（含在已发现仓库内递归发现深度 1 直属子仓）及规则纳入的内部主仓库，
     各自以自身为独立 `.gitignore` 边界（`respectParents: false`）扫描后合并进同一棵工作区文件树，
     自动过滤 linked worktree 防重复计数；

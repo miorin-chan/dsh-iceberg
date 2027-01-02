@@ -88,7 +88,7 @@ test('the host guards config creation and surfaces a concurrent writer as a conf
   assert.equal((await result.json()).error.code, 'repository-config-conflict')
 })
 
-test('Iceberg forwards explicit migration consent and rejects obsolete repository preference writes', async t => {
+test('Iceberg rejects obsolete backends and migrate fields while saving valid discovery rules', async t => {
   const root = tempDir(t)
   mkdirSync(join(root, '.kanon'))
   mkdirSync(join(root, '.git'))
@@ -100,21 +100,27 @@ test('Iceberg forwards explicit migration consent and rejects obsolete repositor
   t.after(() => service.dispose())
   const route = createIcebergRoutes(service).find(entry => entry.path === '/api/iceberg.repository-config')!
   const url = `http://127.0.0.1${route.path}?sessionId=s1`
+  const invalidConfig = await (await route.fetch(new Request(url))).json()
+  assert.equal(invalidConfig.error, 'repository-config-invalid')
+  assert.equal(readFileSync(path, 'utf8'), legacy)
+
+  const rules = { scanDirectories: [], repositories: [], repositoryLimit: 25 }
+  writeFileSync(path, JSON.stringify(rules))
   const config = await (await route.fetch(new Request(url))).json()
-  assert.deepEqual(config.migration, { gitPaths: ['.'] })
+  assert.equal(config.error, undefined)
   const save = (extra: object) => route.fetch(new Request(url, {
     method: 'POST',
-    body: JSON.stringify({ revision: config.revision, scanDirectories: [], repositories: [], repositoryLimit: 25, ...extra }),
+    body: JSON.stringify({ revision: config.revision, ...rules, ...extra }),
   }))
-  for (const extra of [{}, { migrate: 'true' }, { migrate: true, backends: [] }]) {
+  for (const extra of [{ backends: [] }, { migrate: true }]) {
     const refused = await save(extra)
     assert.equal(refused.status, 400)
     assert.equal((await refused.json()).error.code, 'repository-config-invalid')
-    assert.equal(readFileSync(path, 'utf8'), legacy)
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), rules)
   }
-  const saved = await save({ migrate: true })
+  const saved = await save({ repositoryLimit: 30 })
   assert.equal(saved.status, 200)
-  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { scanDirectories: [], repositories: [], repositoryLimit: 25 })
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { ...rules, repositoryLimit: 30 })
 })
 
 test('service scans real workspace via @miorin/tokei-napi and applies incremental updates', async (t) => {

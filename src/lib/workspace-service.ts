@@ -575,7 +575,7 @@ export function createIcebergRoutes(service: IcebergService): readonly RouteRegi
         return errorJson(400, 'repository-config-invalid', 'Expected a JSON object.')
       }
       const body = parsed as Record<string, unknown>
-      if ('backends' in body) {
+      if ('backends' in body || 'migrate' in body) {
         return errorJson(400, 'repository-config-invalid', 'Repository tool preferences are no longer supported.')
       }
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId : readParam(req, 'sessionId')
@@ -584,7 +584,6 @@ export function createIcebergRoutes(service: IcebergService): readonly RouteRegi
         scanDirectories: body.scanDirectories,
         repositories: body.repositories,
         repositoryLimit: body.repositoryLimit,
-        migrate: body.migrate,
       }, req.signal)
     }),
   ]

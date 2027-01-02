@@ -269,7 +269,6 @@ test('client bundle registers tab, files header action, settings, and disposes c
         scanDirectories: [],
         repositories: [],
         repositoryLimit: 50,
-        migration: { gitPaths: ['.'] },
         revision: 'rev-1',
       }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -429,9 +428,6 @@ test('client bundle registers tab, files header action, settings, and disposes c
       await flush()
     })
     const beforeSaveFetches = snapshotFetches
-    const migrate = dialog.querySelector<HTMLInputElement>('input[data-migrate]')
-    assert.ok(migrate)
-    await roots.act(async () => migrate.click())
     await roots.act(async () => {
       ;(dialog.querySelector('.ws-repo-save') as HTMLButtonElement).click()
       await flush()
@@ -443,7 +439,6 @@ test('client bundle registers tab, files header action, settings, and disposes c
       scanDirectories: ['plugins'],
       repositories: [],
       repositoryLimit: 50,
-      migrate: true,
     })
     assert.ok(!panel.querySelector('[role="dialog"]'))
     assert.ok(snapshotFetches > beforeSaveFetches, 'saving repositories.json refreshes the snapshot')
